@@ -6,23 +6,27 @@
 //! the UI thread with the renderer's `post_ui`. Responses are parsed into the small records the screens bind to
 //! ([`Conversation`], [`Member`], [`Message`]); the parsing and the message envelope are unit-tested off-device.
 //!
-//! This pass is read-only: listing the conversations, a conversation's members, and a page of its messages. No call
-//! here sends, edits, deletes or marks anything. (The module itself marks the fetched messages as delivered when a
-//! page is read, as it does for the web client.)
+//! The calls are: listing the conversations, a conversation's members, a page of its messages, sending a text message
+//! and marking a conversation read. Nothing here edits, deletes or reacts yet. (The module itself marks the fetched
+//! messages as delivered when a page is read, as it does for the web client.)
 //!
 //! **Messages are not encrypted.** The `encrypted_data` field is, despite its name, `base64url(JSON)` of
-//! `{ "text", "media"?, "poll"?, "card"? }`: the web client (`chatStore.ts`, `decodeEnvelope`) and the retired Kotlin
-//! app read it exactly this way, and the X3DH prekeys the module publishes are never consumed. [`decode_envelope`] is
-//! the one function that changes the day the module grows a real protocol.
+//! `{ "text", "media"?, "poll"?, "card"? }`: the web client (`chatStore.ts`, `decodeEnvelope` / `encodeTextMessage`) and
+//! the retired Kotlin app read and write it exactly this way, and the X3DH prekeys the module publishes are never
+//! consumed. [`decode_envelope`] and [`encode_text_envelope`] are the two functions that change the day the module
+//! grows a real protocol.
 
 use kubuno_mobile_account::{ApiClient, ApiError, ApiRequest};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::clock::parse_rfc3339_ms;
 
 /// The Chat endpoints, under the server base URL (the core proxies the module at `/api/v1/chat/`).
 const CONVERSATIONS: &str = "/api/v1/chat/conversations";
+
+/// The longest message text one send carries (characters). The composer caps what is typed; this is the guard.
+pub const TEXT_MAX: usize = 4000;
 
 /// How many messages one page asks for (the web client's page; the module caps a page at 200). A thread is laid out and
 /// painted whole, so a page stays modest: the earlier ones come on demand.
@@ -249,7 +253,39 @@ pub fn decode_envelope(encoded: &str) -> Content {
     }
 }
 
+/// Encode bytes as base64url (RFC 4648 section 5), without padding: the web client's `b64urlEncode`.
+fn base64url_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        // A chunk of 1, 2 or 3 bytes gives 2, 3 or 4 characters.
+        for k in 0..=chunk.len() {
+            out.push(char::from(ALPHABET[((n >> (18 - 6 * k)) & 63) as usize]));
+        }
+    }
+    out
+}
+
+/// The `encrypted_data` of a plain text message: `base64url({"text": <text>})`, exactly what the web client's
+/// `encodeTextMessage` writes (so every client opens it with [`decode_envelope`]).
+pub fn encode_text_envelope(text: &str) -> String {
+    base64url_encode(json!({ "text": text }).to_string().as_bytes())
+}
+
+/// A fresh nonce for a send. The module treats it as the message's idempotency key (a retry of the same nonce gets the
+/// message that already exists instead of a duplicate) and keeps it in a 64-character column: a random UUID (36).
+pub fn new_nonce() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 // ── Server DTOs (only the fields the client reads) ────────────────────────────────────────────────────────────────
+
+/// `{ "message": <message> }` from `POST /conversations/{id}/messages` (a retried nonce adds `"duplicate": true`).
+#[derive(Deserialize)]
+struct SendResponse {
+    message: RawMessage,
+}
 
 /// `{ "conversations": [ <summary> ] }` from `GET /conversations`.
 #[derive(Deserialize)]
@@ -439,6 +475,49 @@ pub async fn list_messages(api: &ApiClient, id: &str, before: Option<&str>) -> R
     }
     let parsed: MessagesResponse = api.send(req).await?.json()?;
     Ok(page_of(parsed))
+}
+
+/// The request that sends `text` to a conversation (`POST /conversations/{id}/messages`): the envelope and the nonce.
+/// The nonce doubles as the `Idempotency-Key`, so the transport may replay the request after a transient failure (the
+/// module answers a repeated nonce with the message it already holds, never a second one).
+fn send_request(id: &str, text: &str, nonce: &str) -> ApiRequest {
+    ApiRequest::post(format!("{CONVERSATIONS}/{id}/messages")).json(send_body(text, nonce)).idempotency_key(nonce)
+}
+
+/// The JSON body of a text send (`message_type` is left out: the module defaults it to `text`).
+fn send_body(text: &str, nonce: &str) -> Value {
+    json!({ "encrypted_data": encode_text_envelope(text), "nonce": nonce })
+}
+
+/// Send a text message (`POST /conversations/{id}/messages`) and return the message as the module stored it. `nonce`
+/// comes from [`new_nonce`]; sending the same nonce again (a retry) returns the same message.
+pub async fn send_text(api: &ApiClient, id: &str, text: &str, nonce: &str) -> Result<Message, ApiError> {
+    let parsed: SendResponse = api.send(send_request(id, text, nonce)).await?.json()?;
+    Ok(Message::from(parsed.message))
+}
+
+/// The request that marks a conversation read up to a message (`POST /conversations/{id}/read`).
+fn mark_read_request(id: &str, up_to_message_id: &str) -> ApiRequest {
+    ApiRequest::post(format!("{CONVERSATIONS}/{id}/read")).json(json!({ "up_to_message_id": up_to_message_id }))
+}
+
+/// Mark a conversation read up to `up_to_message_id` (its newest message): the unread count drops to zero, the senders
+/// see their messages as read.
+pub async fn mark_read(api: &ApiClient, id: &str, up_to_message_id: &str) -> Result<(), ApiError> {
+    api.send(mark_read_request(id, up_to_message_id)).await?;
+    Ok(())
+}
+
+/// The request that clears a conversation's hand-set "unread" mark (`PATCH /conversations/{id}/member-settings`).
+fn clear_unread_mark_request(id: &str) -> ApiRequest {
+    ApiRequest::patch(format!("{CONVERSATIONS}/{id}/member-settings")).json(json!({ "mark_unread": false }))
+}
+
+/// Clear the "marked as unread" flag of a conversation that has no message to read up to (`mark_read` needs a message
+/// id; this is how the web client reads such a conversation).
+pub async fn clear_unread_mark(api: &ApiClient, id: &str) -> Result<(), ApiError> {
+    api.send(clear_unread_mark_request(id)).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -636,6 +715,109 @@ mod tests {
         assert!(page_of(serde_json::from_str(&json).expect("json")).full);
         let json = format!(r#"{{ "messages": [ {} ] }}"#, vec![message_json("m", "u1", "2026-10-19T09:30:00Z", "x"); PAGE_SIZE - 1].join(","));
         assert!(!page_of(serde_json::from_str(&json).expect("json")).full);
+    }
+
+    #[test]
+    fn base64url_encodes_unpadded_with_the_url_alphabet() {
+        // RFC 4648 vectors (unpadded), one for each remainder of the input length.
+        assert_eq!(base64url_encode(b""), "");
+        assert_eq!(base64url_encode(b"f"), "Zg");
+        assert_eq!(base64url_encode(b"fo"), "Zm8");
+        assert_eq!(base64url_encode(b"foo"), "Zm9v");
+        assert_eq!(base64url_encode(b"foob"), "Zm9vYg");
+        assert_eq!(base64url_encode(b"fooba"), "Zm9vYmE");
+        assert_eq!(base64url_encode(b"foobar"), "Zm9vYmFy");
+        // '>>>' and '???' differ from the standard alphabet only by '+' '/' against '-' '_'.
+        assert_eq!(base64url_encode(b">>>"), "Pj4-");
+        assert_eq!(base64url_encode(b"???"), "Pz8_");
+        // The independent fixture encoder above agrees on every length, and the decoder reads the result back.
+        for len in 0..40 {
+            let text: String = (0..len).map(|i| char::from(b'a' + (i * 7 % 26) as u8)).collect();
+            assert_eq!(base64url_encode(text.as_bytes()), envelope(&text), "length {len}");
+            assert_eq!(base64_decode(&base64url_encode(text.as_bytes())), Some(text.into_bytes()));
+        }
+    }
+
+    #[test]
+    fn a_text_message_is_written_like_the_web_client_writes_it() {
+        // `btoa(JSON.stringify({ text: "hi" }))`, made url-safe and unpadded.
+        assert_eq!(encode_text_envelope("hi"), "eyJ0ZXh0IjoiaGkifQ");
+        // What the web writes is read back by the same decoder every client uses, whatever the text holds.
+        for text in ["Salut !", "Café à 9h, très bien é", "une \"citation\" et un \\ antislash", "ligne 1\nligne 2", "日本語 et émoji 👍"] {
+            let c = decode_envelope(&encode_text_envelope(text));
+            assert_eq!(c.text.as_deref(), Some(text), "{text:?}");
+            assert!(c.media.is_none() && c.poll.is_none() && !c.has_card);
+            assert_eq!(c.body(), text);
+        }
+        // It is an envelope (an object with only `text`): nothing else rides along.
+        let raw = base64_decode(&encode_text_envelope("x")).expect("base64");
+        assert_eq!(String::from_utf8(raw).expect("utf8"), r#"{"text":"x"}"#);
+        // The encoding never uses the padding or the standard alphabet's symbols.
+        assert!(!encode_text_envelope("???>>>~~~").contains(['=', '+', '/']));
+    }
+
+    #[test]
+    fn a_nonce_is_unique_and_fits_the_modules_column() {
+        let (a, b) = (new_nonce(), new_nonce());
+        assert_ne!(a, b);
+        assert!(a.len() <= 64 && !a.is_empty(), "the module keeps it in a VARCHAR(64)");
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+    }
+
+    #[test]
+    fn a_send_posts_the_envelope_and_the_nonce_to_the_conversation() {
+        let req = send_request("c1", "Bonjour", "n-1");
+        assert_eq!(req.method, kubuno_mobile_account::Method::POST);
+        assert_eq!(req.path, "/api/v1/chat/conversations/c1/messages");
+        assert!(req.authenticated && req.query.is_empty());
+        assert_eq!(req.idempotency_key.as_deref(), Some("n-1"), "the nonce is the idempotency key, so a transient failure may be replayed");
+        assert!(req.is_replayable());
+        // The wire body, as the module's `SendMessageDto` reads it: the envelope and the nonce (no message_type).
+        let body = send_body("Bonjour", "n-1");
+        assert_eq!(body["nonce"], "n-1");
+        assert_eq!(body["encrypted_data"], encode_text_envelope("Bonjour"));
+        assert_eq!(body.as_object().map(Map::len), Some(2));
+        assert_eq!(decode_envelope(body["encrypted_data"].as_str().expect("string")).text.as_deref(), Some("Bonjour"));
+        // And the request really carries that body.
+        let debug = format!("{:?}", req.body);
+        assert!(debug.contains(&encode_text_envelope("Bonjour")) && debug.contains("n-1"), "{debug}");
+    }
+
+    #[test]
+    fn marking_read_posts_the_newest_message_id() {
+        let req = mark_read_request("c1", "0b9f3c1e-0000-4000-8000-000000000001");
+        assert_eq!(req.method, kubuno_mobile_account::Method::POST);
+        assert_eq!(req.path, "/api/v1/chat/conversations/c1/read");
+        assert!(req.authenticated && req.query.is_empty());
+        let debug = format!("{:?}", req.body);
+        assert!(debug.contains("up_to_message_id") && debug.contains("0b9f3c1e-0000-4000-8000-000000000001"), "{debug}");
+        assert!(req.idempotency_key.is_none());
+    }
+
+    #[test]
+    fn a_conversation_with_no_message_is_read_by_clearing_its_unread_mark() {
+        let req = clear_unread_mark_request("c1");
+        assert_eq!(req.method, kubuno_mobile_account::Method::PATCH);
+        assert_eq!(req.path, "/api/v1/chat/conversations/c1/member-settings");
+        assert!(req.authenticated && req.query.is_empty() && req.idempotency_key.is_none());
+        let debug = format!("{:?}", req.body);
+        assert!(debug.contains("mark_unread") && debug.contains("false") && !debug.contains("true"), "{debug}");
+    }
+
+    #[test]
+    fn the_send_response_becomes_the_message_the_module_stored() {
+        // Shaped like the module's `{ "message": <row> }`, with the retry marker.
+        let json = format!(
+            r#"{{ "message": {{ "id": "m42", "conversation_id": "c1", "sender_id": "me", "encrypted_data": "{}", "message_type": "text",
+                  "media_meta": null, "reply_to_id": null, "status": "sent", "edited_at": null, "deleted_at": null, "nonce": "n-1",
+                  "sequence_num": 7, "created_at": "2026-10-20T08:15:30.25Z", "is_pinned": false }}, "duplicate": true }}"#,
+            encode_text_envelope("Merci !")
+        );
+        let message = Message::from(serde_json::from_str::<SendResponse>(&json).expect("json").message);
+        assert_eq!((message.id.as_str(), message.sender_id.as_str()), ("m42", "me"));
+        assert_eq!(message.body(), "Merci !");
+        assert_eq!(message.created_ms, parse_rfc3339_ms("2026-10-20T08:15:30.25Z").expect("stamp"));
+        assert!(!message.deleted);
     }
 
     #[test]

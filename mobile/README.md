@@ -24,8 +24,9 @@ In Visual Studio the projects are in the module's solution, under `Mobile/Common
 
 This app is the Visual Studio (Kubuno views) migration of the module's Kotlin/Jetpack Compose app, which lived in
 `mobile/` before this layout and stays in the git history as the functional reference. The screens are converted;
-the behaviour is being migrated: the first pass is read-only (sign-in, the conversation list, reading a thread); sending,
-new conversations, calls, presence, reactions, media viewers, offline and notifications are still to come.
+the behaviour is being migrated: so far sign-in, the conversation list, reading a thread (opened on its newest
+message), sending text messages and marking a conversation read; new conversations, calls, presence, reactions, media
+viewers, offline, live updates and notifications are still to come.
 
 ## Build
 

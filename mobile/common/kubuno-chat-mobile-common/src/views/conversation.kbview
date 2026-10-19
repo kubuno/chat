@@ -5,13 +5,22 @@
   outgoing bubbles (white with a light border vs. blue #2563EB), and the composer. Incoming bubbles are pushed
   left and outgoing right with a Stack.Fill spacer. Light theme, logical px (~390 wide).
 
-  Data (lib.rs publishes it, READ-ONLY pass): thread_title, thread_initials and thread_av0..av7 (the header avatar,
-  one of the renderer's eight Avatar colours), subtitle_line (the group's members, one item or none),
-  thread_status (loading / empty / error line, one item or none; a tap reloads), older (the "earlier messages"
-  button, one item or none) and "messages", oldest first, one item per message with the zero-or-one lists the
-  renderer has no conditional attribute for: day (the date separator), run_gap (extra space when the sender changes),
-  in / out (the incoming or the outgoing bubble) and, in an incoming group bubble, sn0..sn7 (the sender's name in one
-  of eight colours). The call actions and the composer are not wired yet: sending, calls and presence come later.
+  Data (lib.rs publishes it) uses the renderer's binding primitives: the message list is a ScrollArea Anchor="End"
+  (it opens on the NEWEST message and stays pinned to it), every conditional part is an element with
+  Visible="{Bind flag}" (a flag is "1" or empty), and the per-row colours are bound (BackColor / ForeColor).
+    Header : thread_title, thread_initials, thread_avatar_bg (the avatar's colour), has_subtitle + subtitle (a group's
+             members).
+    Thread : thread_has_status + thread_status (loading / empty / error line; a tap reloads), has_older + older_text
+             (the "earlier messages" button) and "messages", oldest first, one item per message:
+      has_day + day_label          the date separator that opens a day
+      run_gap                      extra space when the sender changes
+      is_in / is_out               which bubble the message gets (incoming left, outgoing right)
+      bubble_bg, text_color, time_color   the bubble's colours (an outgoing message still being sent is paler, a
+                                   failed one is red: a tap on it sends it again)
+      text, time                   the bubble's body and its time line (or "Envoi...", or the failure notice)
+      show_sender + sender + sender_color   the sender's name above the first message of a run, in a group
+  The composer is a TextField (Enter or the send button sends; the engine edits it, lib.rs reads it). The call
+  actions are not wired yet: calls and presence come later.
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
        Layout="Dock" BackColor="#EFF4F8">
@@ -20,21 +29,13 @@
   <Stack Dock="Top" Gap="0">
     <Stack Direction="LeftToRight" CrossAlign="Center" Gap="4" Height="56" Padding="4, 0, 4, 0" BackColor="#FFFFFF">
       <IconButton x:Name="back" OnClick="back" Icon="ArrowLeft" Diameter="40" IconSize="22" IconColor="#5F6368"/>
-      <Stack Width="40" Height="40">
-        <Repeater Items="thread_av0"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#1A73E8"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av1"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#D93025"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av2"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#1E8E3E"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av3"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#9334E6"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av4"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#E8710A"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av5"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#12B5CB"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av6"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#D01884"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
-        <Repeater Items="thread_av7"><Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="#F9AB00"><Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+      <!-- Avatar : a circle in the colour the data gives, with the initials -->
+      <Stack CrossAlign="Center" Justify="Center" Width="40" Height="40" CornerRadius="9999" BackColor="{Bind thread_avatar_bg}">
+        <Label Text="{Bind thread_initials}" Role="Subtitle" FontWeight="Bold" ForeColor="#FFFFFF"/>
       </Stack>
       <Stack Stack.Fill="true" Justify="Center" Gap="0" Padding="8, 0, 0, 0">
         <Label Text="{Bind thread_title}" Role="Body" FontWeight="SemiBold" ForeColor="#111827" Overflow="Ellipsis"/>
-        <Repeater Items="subtitle_line">
-          <Label Text="{Bind text}" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Repeater>
+        <Label Visible="{Bind has_subtitle}" Text="{Bind subtitle}" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
       </Stack>
       <IconButton Icon="Video" Diameter="40" IconSize="22" IconColor="#5F6368"/>
       <IconButton Icon="Phone" Diameter="40" IconSize="20" IconColor="#5F6368"/>
@@ -43,79 +44,55 @@
     <Separator/>
   </Stack>
 
-  <!-- Composer (not wired yet: sending comes in a later pass) -->
-  <Stack Dock="Bottom" Direction="LeftToRight" CrossAlign="End" Gap="6" Padding="8, 6, 8, 10" BackColor="#EFF4F8">
-    <Stack Stack.Fill="true" Direction="LeftToRight" CrossAlign="Center" Gap="4" BackColor="#FFFFFF" CornerRadius="24" BorderBrush="#E5E7EB" BorderThickness="1" Padding="6, 4, 6, 4">
-      <Icon Name="Smile" Size="22" ForeColor="#6B7280"/>
-      <Label Stack.Fill="true" Text="Message" Role="Body" ForeColor="#9AA0A6" Padding="4, 8, 4, 8"/>
-      <Icon Name="Paperclip" Size="22" ForeColor="#6B7280"/>
-      <Icon Name="Camera" Size="22" ForeColor="#6B7280"/>
-    </Stack>
-    <Stack CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="48" Height="48">
-      <Icon Name="Mic" Size="22" ForeColor="#FFFFFF"/>
+  <!-- Composer: the text field and the send button (Enter sends too) -->
+  <Stack Dock="Bottom" Direction="LeftToRight" CrossAlign="Center" Gap="8" Padding="8, 6, 8, 10" BackColor="#EFF4F8">
+    <TextField x:Name="composer" Stack.Fill="true" Placeholder="Message" MaxLength="4000" OnKeyDown="send_message"/>
+    <Stack x:Name="send_button" OnClick="send_message" CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="48" Height="48">
+      <Icon Name="Send" Size="22" ForeColor="#FFFFFF"/>
     </Stack>
   </Stack>
 
-  <!-- Messages -->
-  <ScrollArea Dock="Fill">
+  <!-- Messages: opens on the newest one (Anchor="End") -->
+  <ScrollArea x:Name="thread_scroll" Dock="Fill" Anchor="End">
     <Stack Gap="0" Padding="10, 6, 10, 10">
 
-      <!-- Earlier messages (one item while the server may hold older ones) -->
-      <Repeater Items="older">
-        <Label x:Name="load_older_button" OnClick="load_older" Text="{Bind text}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"
-               TextAlign="TopCenter" Padding="0, 10, 0, 10"/>
-      </Repeater>
+      <!-- Earlier messages (shown while the server may hold older ones) -->
+      <Label x:Name="load_older_button" Visible="{Bind has_older}" OnClick="load_older" Text="{Bind older_text}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"
+             TextAlign="TopCenter" Padding="0, 10, 0, 10"/>
 
       <!-- Loading / empty / error line (a tap reloads the thread) -->
-      <Repeater Items="thread_status">
-        <Label x:Name="thread_status_line" OnClick="refresh_thread" Text="{Bind text}" Role="Body" ForeColor="#6B7280"
-               Overflow="Wrap" TextAlign="TopCenter" Padding="24, 16, 24, 8"/>
-      </Repeater>
+      <Label x:Name="thread_status_line" Visible="{Bind thread_has_status}" OnClick="refresh_thread" Text="{Bind thread_status}" Role="Body" ForeColor="#6B7280"
+             Overflow="Wrap" TextAlign="TopCenter" Padding="24, 16, 24, 8"/>
 
       <!-- One item per message, oldest first -->
       <Repeater Items="messages">
         <Stack Gap="0">
 
           <!-- Date separator (first message of a day) -->
-          <Repeater Items="day">
-            <Stack CrossAlign="Center" Padding="0, 10, 0, 6">
-              <Label Text="{Bind label}" Role="Caption" FontWeight="SemiBold" ForeColor="#6B7280" BackColor="#FFFFFF" CornerRadius="8" Padding="10, 4, 10, 4"/>
-            </Stack>
-          </Repeater>
+          <Stack Visible="{Bind has_day}" CrossAlign="Center" Padding="0, 10, 0, 6">
+            <Label Text="{Bind day_label}" Role="Caption" FontWeight="SemiBold" ForeColor="#6B7280" BackColor="#FFFFFF" CornerRadius="8" Padding="10, 4, 10, 4"/>
+          </Stack>
 
           <!-- Extra space when the sender changes -->
-          <Repeater Items="run_gap"><Stack Height="6"/></Repeater>
+          <Stack Visible="{Bind run_gap}" Height="6"/>
 
           <Stack Direction="LeftToRight" Padding="0, 1, 0, 1">
 
             <!-- Incoming -->
-            <Repeater Items="in">
-              <Stack BackColor="#FFFFFF" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
-                <!-- The sender's name, in a group, above the first message of a run -->
-                <Stack>
-                  <Repeater Items="sn0"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#1A73E8" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn1"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#D93025" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn2"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#1E8E3E" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn3"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#9334E6" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn4"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#E8710A" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn5"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#0E8DA0" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn6"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#D01884" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                  <Repeater Items="sn7"><Label Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="#B07A00" Overflow="Ellipsis" Padding="0, 0, 0, 2"/></Repeater>
-                </Stack>
-                <Label Text="{Bind text}" Role="Body" ForeColor="#111827" Overflow="Wrap"/>
-                <Label Text="{Bind time}" Role="Caption" ForeColor="#9AA0A6" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
-              </Stack>
-            </Repeater>
+            <Stack Visible="{Bind is_in}" BackColor="{Bind bubble_bg}" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
+              <!-- The sender's name, in a group, above the first message of a run -->
+              <Label Visible="{Bind show_sender}" Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind sender_color}" Overflow="Ellipsis" Padding="0, 0, 0, 2"/>
+              <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
+            </Stack>
 
             <Stack Stack.Fill="true"/>
 
-            <!-- Outgoing -->
-            <Repeater Items="out">
-              <Stack BackColor="#2563EB" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
-                <Label Text="{Bind text}" Role="Body" ForeColor="#FFFFFF" Overflow="Wrap"/>
-                <Label Text="{Bind time}" Role="Caption" ForeColor="#CDE0FF" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
-              </Stack>
-            </Repeater>
+            <!-- Outgoing (a tap on one that failed sends it again) -->
+            <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="retry_send" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
+              <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
+            </Stack>
 
           </Stack>
         </Stack>

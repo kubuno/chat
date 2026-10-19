@@ -18,6 +18,8 @@ log                   = "0.4"
 # crate's, already in the mobile lockfile, so no new dependency is pulled in.
 serde                 = { version = "1", features = ["derive"] }
 serde_json            = "1"
+# The nonce of a sent message (a random UUID). Same version and feature as the account crate's.
+uuid                  = { version = "1", features = ["v4"] }
 
 # The device's UTC offset for the message times (this crate has no zone database): the OS knows it.
 [target.'cfg(unix)'.dependencies]

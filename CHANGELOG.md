@@ -17,12 +17,26 @@ number at release time, and CI publishes that section as the GitHub Release note
   speaker's name, time, unread highlight and badge), and opens a conversation to read its newest messages: bubbles
   for incoming and outgoing messages, the sender's name in a group, date separators, attachments, polls and cards
   worded as text, deleted messages, and a button to load the earlier messages. Times are shown in the phone's local
-  time. The "You" tab shows the signed-in account and signs out. Sending messages, new conversations, calls,
-  presence, marking a thread read and live updates are not in this pass: reload a thread by tapping its status line.
+  time. The "You" tab shows the signed-in account and signs out. New conversations, calls, presence, reactions,
+  attachments and live updates are not in this pass: reload a thread by tapping its status line.
+- **Mobile app: send text messages and mark conversations read.** The composer of a thread is now a real text field:
+  type a message and press Enter (or the send button) and it appears at once in the thread, paler while it is on its
+  way, then final once the server has stored it. A message the server could not take turns red with "Non envoyé.
+  Touchez pour réessayer": a tap sends it again (the same message, never twice). The conversation list shows your
+  message as the newest one as soon as it is sent. Opening a conversation that had unread messages now marks it read:
+  its badge clears and the people who wrote to you see their messages as read, as on the web (the badge comes back if
+  the server did not take it). Messages are written exactly as the web client writes them, so every client reads them.
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed
 
+- **Mobile app: a conversation now opens on its newest message** instead of the oldest, and stays on the newest as
+  your own messages are added (scrolling up to read the history is respected). The screens use the shared Kubuno
+  renderer's new binding primitives instead of workarounds: every conditional part of the thread and of the
+  conversation list (incoming or outgoing bubble, date separator, sender's name, unread badge, bold title) is an
+  element shown with `Visible`, and the avatar, bubble and sender-name colours are bound per row. The look is
+  unchanged. The composer is a plain text field and a send button; the
+  inactive smiley, attachment, camera and microphone icons it showed are gone until those features exist.
 - **The mobile app moves to Kubuno views (Rust), laid out like the desktop app.** `mobile/` is now a Cargo
   workspace: `common/kubuno-chat-mobile-common` (the app's `.kbview` screens, edited in Visual Studio),
   `android/kubuno-chat-mobile-android` (the APK - package `com.kubuno.chat`, launcher icon = the module's web logo)

@@ -6,11 +6,16 @@
 //! entry points (`../android`, `../ios`) hand [`APP`] to the shell of their OS.
 //!
 //! This module is the view-model: it holds the app state on the UI thread, runs the real Chat server calls off it
-//! ([`net`]), and publishes the state to the data-bound screens. This first functional pass is READ-ONLY: sign in (or
-//! restore the session), list the conversations, open one and read a page of its messages (and the earlier ones on
-//! demand). Sending, creating a conversation, calls, presence, reactions, marking a thread read and the realtime
-//! socket (`/api/v1/chat/ws`) are still to be ported: a thread shows what the server held when it was opened, and a
-//! tap on the status line reloads it.
+//! ([`net`]), and publishes the state to the data-bound screens. What is wired: sign in (or restore the session), list
+//! the conversations, open one (on its newest message) and read a page of its messages (and the earlier ones on
+//! demand), send a text message (it shows at once, paler while it is on its way, red with a tap-to-retry if it fails)
+//! and mark a conversation read when it is opened. Creating a conversation, calls, presence, reactions, editing and
+//! deleting, attachments and the realtime socket (`/api/v1/chat/ws`) are still to be ported: a thread shows what the
+//! server held when it was opened plus what you send, and a tap on the status line reloads it.
+//!
+//! The screens are bound with the renderer's primitives: every conditional part is an element with
+//! `Visible="{Bind flag}"`, the colours of a row are bound (`BackColor` / `ForeColor`), and the thread's
+//! `ScrollArea` is `Anchor="End"` so it opens on the newest message.
 
 mod clock;
 mod net;
@@ -19,10 +24,13 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use kubuno_mobile_account::{platform_store, spawn, ApiClient, ApiError, ErrorClass, Session};
-use kubuno_mobile_render::{post_ui, set_data, App, Scope, TapEvent};
+use kubuno_mobile_render::{
+    input_blur, input_focus, input_set_value, input_value, post_ui, scroll_area_id, scroll_to_end, set_data, App, Scope,
+    TapEvent,
+};
 
 use clock::OffsetFn;
-use net::{Conversation, Member, Message};
+use net::{Content, Conversation, LastMessage, Member, Message};
 
 /// The `conversationlist.kbview` screen: the Discussions tab.
 pub const CONVERSATIONLIST: &str = include_str!("views/conversationlist.kbview");
@@ -61,6 +69,13 @@ pub const VIEWS: &[&str] = &[
     kubuno_mobile_signin::TOTP,
 ];
 
+/// The `x:Name` of the composer's text field and of the thread's message list in `conversation.kbview`.
+const COMPOSER: &str = "composer";
+const THREAD_SCROLL: &str = "thread_scroll";
+/// What the thread's status line says for a conversation with no message.
+const EMPTY_STATUS: &str = "Aucun message pour le moment.";
+/// The most unsent messages kept (the oldest goes first): a message that cannot be delivered must not pile up forever.
+const OUTBOX_MAX: usize = 20;
 /// How many characters of the member list a group's header subtitle shows.
 const SUBTITLE_MAX: usize = 80;
 /// The most conversations whose member names are remembered (they name the speaker in a group row's preview).
@@ -122,6 +137,30 @@ struct State {
 
     /// The members of the conversations opened so far (capped), who name the speaker in a group row's preview.
     members: BTreeMap<String, Vec<Member>>,
+
+    /// The messages sent and not confirmed yet (or refused), oldest first. They live here rather than in the open
+    /// thread so one that failed is still there when its conversation is opened again.
+    outbox: Vec<Outgoing>,
+}
+
+/// A message the user sent that the module has not confirmed yet (`failed` false: it is on its way) or refused
+/// (`failed` true: a tap sends it again, with the same nonce, so it can never be posted twice).
+#[derive(Clone, Debug, PartialEq)]
+struct Outgoing {
+    conv_id: String,
+    /// The idempotency key of the send.
+    nonce: String,
+    text: String,
+    created_ms: i64,
+    failed: bool,
+}
+
+/// Where a bubble stands: confirmed by the module, on its way, or failed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SendState {
+    Sent,
+    Sending,
+    Failed,
 }
 
 impl State {
@@ -140,6 +179,7 @@ impl State {
             thread: None,
             thread_gen: 0,
             members: BTreeMap::new(),
+            outbox: Vec::new(),
         }
     }
 
@@ -174,6 +214,33 @@ fn session_expired(e: &ApiError) -> bool {
 /// the renderer picks (so a row looks the same as the `Avatar` the screens were designed with).
 const AVATAR_SLOTS: usize = 8;
 
+/// The circle colour of each avatar slot (bound to `BackColor`).
+const AVATAR_COLORS: [&str; AVATAR_SLOTS] =
+    ["#1A73E8", "#D93025", "#1E8E3E", "#9334E6", "#E8710A", "#12B5CB", "#D01884", "#F9AB00"];
+
+/// The same hues, darkened where the avatar's would not read as text on a white bubble: a sender's name (bound to
+/// `ForeColor`).
+const SENDER_COLORS: [&str; AVATAR_SLOTS] =
+    ["#1A73E8", "#D93025", "#1E8E3E", "#9334E6", "#E8710A", "#0E8DA0", "#D01884", "#B07A00"];
+
+/// Incoming bubbles: white, dark text, grey time.
+const IN_BG: &str = "#FFFFFF";
+const IN_TEXT: &str = "#111827";
+const IN_TIME: &str = "#9AA0A6";
+/// Outgoing bubbles: blue, white text, pale-blue time.
+const OUT_BG: &str = "#2563EB";
+const OUT_TEXT: &str = "#FFFFFF";
+const OUT_TIME: &str = "#CDE0FF";
+/// An outgoing bubble still on its way: the same blue, paler.
+const SENDING_BG: &str = "#7FA0F0";
+const SENDING_TIME: &str = "#E8F0FF";
+/// An outgoing bubble the module refused: red.
+const FAILED_BG: &str = "#D93025";
+const FAILED_TIME: &str = "#FFE3E0";
+/// The time line of a bubble on its way, and of one that failed.
+const SENDING_NOTICE: &str = "Envoi…";
+const FAILED_NOTICE: &str = "Non envoyé. Touchez pour réessayer";
+
 /// Which of the [`AVATAR_SLOTS`] colours `seed` gets: the renderer's own hash.
 fn avatar_slot(seed: &str) -> usize {
     seed.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(u32::from(b))) as usize % AVATAR_SLOTS
@@ -195,32 +262,14 @@ fn initials(name: &str) -> String {
     }
 }
 
-/// A list with one empty item, or none: how a view shows a part only when it applies (the renderer has no conditional
-/// attribute, but a `Repeater` over a list of zero or one item is a conditional block).
-fn one(on: bool) -> Vec<Scope> {
+/// The text of a boolean a view tests with `Visible="{Bind …}"`: `1` when on, empty when off (the renderer drops an
+/// element whose flag is empty, `false`, `0`, `no` or `off`, or absent).
+fn flag(on: bool) -> &'static str {
     if on {
-        vec![Scope::new()]
+        "1"
     } else {
-        Vec::new()
+        ""
     }
-}
-
-/// A zero-or-one list holding a single `text` item.
-fn line(text: &str) -> Vec<Scope> {
-    if text.is_empty() {
-        Vec::new()
-    } else {
-        vec![Scope::new().set("text", text)]
-    }
-}
-
-/// Add the `{prefix}0` … `{prefix}7` lists to `scope`: one item in the list of `slot`, none in the others, so the view
-/// shows exactly one of its eight colour variants (none at all when `slot` is `None`).
-fn with_slots(mut scope: Scope, prefix: &str, slot: Option<usize>) -> Scope {
-    for i in 0..AVATAR_SLOTS {
-        scope = scope.list(format!("{prefix}{i}"), one(slot == Some(i)));
-    }
-    scope
 }
 
 /// The conversations the list shows: not archived, pinned first, then the most recently active (the server's order
@@ -265,18 +314,16 @@ fn row_scopes(s: &State, now_ms: i64, off: OffsetFn) -> Vec<Scope> {
         .map(|c| {
             let unread = c.unread();
             let time = clock::row_stamp(c.activity_ms, now_ms, off);
-            let row = Scope::new()
+            Scope::new()
                 .set("title", c.title.clone())
                 .set("preview", preview_line(s, c))
                 .set("time", time)
                 .set("initials", initials(&c.title))
                 .set("count", badge_text(c.unread_count))
-                .list("title_unread", one(unread))
-                .list("title_read", one(!unread))
-                .list("time_unread", one(unread))
-                .list("time_read", one(!unread))
-                .list("badge", one(c.unread_count > 0));
-            with_slots(row, "av", Some(avatar_slot(&c.title)))
+                .set("avatar_bg", AVATAR_COLORS[avatar_slot(&c.title)])
+                .set("unread", flag(unread))
+                .set("read", flag(!unread))
+                .set("has_badge", flag(c.unread_count > 0))
         })
         .collect()
 }
@@ -296,40 +343,65 @@ fn thread_subtitle(s: &State, t: &Thread) -> String {
     }
 }
 
+/// The messages of the open thread as the screen shows them: the module's, oldest first, then the ones still being sent
+/// or failed (they are the newest, so they come last), each with where it stands.
+fn thread_rows(s: &State, t: &Thread) -> Vec<(Message, SendState)> {
+    let sent = t.messages.iter().map(|m| (m.clone(), SendState::Sent));
+    let unsent = s.outbox.iter().filter(|o| o.conv_id == t.id).map(|o| {
+        let message = Message {
+            id: format!("local:{}", o.nonce),
+            sender_id: s.me.clone(),
+            created_ms: o.created_ms,
+            deleted: false,
+            content: Content { text: Some(o.text.clone()), ..Content::default() },
+        };
+        (message, if o.failed { SendState::Failed } else { SendState::Sending })
+    });
+    sent.chain(unsent).collect()
+}
+
 /// The message scopes of the open thread: oldest first, each with the day separator it opens (if any), the extra
-/// space when the sender changes, and either its incoming or its outgoing bubble. In a group, an incoming bubble that
-/// starts a run names its sender.
+/// space when the sender changes, and either its incoming or its outgoing bubble (one set of colours bound per row).
+/// In a group, an incoming bubble that starts a run names its sender in the sender's colour. The conditional parts are
+/// flags the view tests with `Visible`.
 fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scope> {
-    let mut out = Vec::with_capacity(t.messages.len());
+    let rows = thread_rows(s, t);
+    let mut out = Vec::with_capacity(rows.len());
     let mut previous: Option<(&Message, i64)> = None;
-    for m in &t.messages {
+    for (m, state) in &rows {
         let day = clock::local_day(m.created_ms, off);
         let new_day = previous.is_none_or(|(_, d)| d != day);
         // A run is a block of consecutive messages from one sender on one day.
         let run_start = new_day || previous.is_none_or(|(p, _)| p.sender_id != m.sender_id);
         let time = if m.created_ms > 0 { clock::clock(m.created_ms, off) } else { String::new() };
-
-        let mut row = Scope::new()
-            .list(
-                "day",
-                if new_day && m.created_ms > 0 {
-                    vec![Scope::new().set("label", clock::date_pill(m.created_ms, now_ms, off).to_uppercase())]
-                } else {
-                    Vec::new()
-                },
-            )
-            // The first message of the thread has the thread's own padding above it.
-            .list("run_gap", one(run_start && previous.is_some() && !new_day));
-        let bubble = Scope::new().set("text", m.body()).set("time", time);
-        if m.sender_id == s.me {
-            row = row.list("in", Vec::new()).list("out", vec![bubble]);
-        } else {
-            let name = s.member_name(&t.id, &m.sender_id).unwrap_or("Participant");
-            let show_sender = t.is_group && run_start;
-            let bubble = with_slots(bubble.set("sender", name), "sn", show_sender.then(|| avatar_slot(&m.sender_id)));
-            row = row.list("in", vec![bubble]).list("out", Vec::new());
-        }
-        out.push(row);
+        let mine = m.sender_id == s.me;
+        let (bubble_bg, text_color, time_color, time_line) = match (mine, state) {
+            (false, _) => (IN_BG, IN_TEXT, IN_TIME, time),
+            (true, SendState::Sent) => (OUT_BG, OUT_TEXT, OUT_TIME, time),
+            (true, SendState::Sending) => (SENDING_BG, OUT_TEXT, SENDING_TIME, SENDING_NOTICE.to_string()),
+            (true, SendState::Failed) => (FAILED_BG, OUT_TEXT, FAILED_TIME, FAILED_NOTICE.to_string()),
+        };
+        let show_sender = !mine && t.is_group && run_start;
+        let name = s.member_name(&t.id, &m.sender_id).unwrap_or("Participant");
+        let has_day = new_day && m.created_ms > 0;
+        out.push(
+            Scope::new()
+                // The date separator that opens a day.
+                .set("has_day", flag(has_day))
+                .set("day_label", if has_day { clock::date_pill(m.created_ms, now_ms, off).to_uppercase() } else { String::new() })
+                // The first message of the thread has the thread's own padding above it.
+                .set("run_gap", flag(run_start && previous.is_some() && !new_day))
+                .set("is_in", flag(!mine))
+                .set("is_out", flag(mine))
+                .set("bubble_bg", bubble_bg)
+                .set("text_color", text_color)
+                .set("time_color", time_color)
+                .set("text", m.body())
+                .set("time", time_line)
+                .set("show_sender", flag(show_sender))
+                .set("sender", name)
+                .set("sender_color", SENDER_COLORS[avatar_slot(&m.sender_id)]),
+        );
         previous = Some((m, day));
     }
     out
@@ -344,7 +416,8 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
     };
     let mut scope = Scope::new()
         // The list.
-        .list("status_line", line(&s.list_status))
+        .set("list_has_status", flag(!s.list_status.is_empty()))
+        .set("list_status", s.list_status.clone())
         .list("rows", row_scopes(s, now_ms, off))
         // The profile tab.
         .set("account_name", s.account_label.clone())
@@ -353,19 +426,18 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
         .set("account_email", s.account_email.clone());
 
     if let Some(t) = &s.thread {
-        let older = if t.has_more && !t.messages.is_empty() {
-            line(if t.loading_older { "Chargement…" } else { "Charger les messages précédents" })
-        } else {
-            Vec::new()
-        };
+        let subtitle = thread_subtitle(s, t);
         scope = scope
             .set("thread_title", t.title.clone())
             .set("thread_initials", initials(&t.title))
-            .list("subtitle_line", line(&thread_subtitle(s, t)))
-            .list("thread_status", line(&t.status))
-            .list("older", older)
+            .set("thread_avatar_bg", AVATAR_COLORS[avatar_slot(&t.title)])
+            .set("has_subtitle", flag(!subtitle.is_empty()))
+            .set("subtitle", subtitle)
+            .set("thread_has_status", flag(!t.status.is_empty()))
+            .set("thread_status", t.status.clone())
+            .set("has_older", flag(t.has_more && !t.messages.is_empty()))
+            .set("older_text", if t.loading_older { "Chargement…" } else { "Charger les messages précédents" })
             .list("messages", message_scopes(s, t, now_ms, off));
-        scope = with_slots(scope, "thread_av", Some(avatar_slot(&t.title)));
     }
     scope
 }
@@ -396,7 +468,8 @@ fn view_index() -> usize {
 
 /// Handle an event of the view on screen. While signing in, the shared sign-in handles it; otherwise this is the
 /// app's whole interaction: opening the conversation of the row tapped (`ev.item` is the row of the list's repeater),
-/// loading earlier messages, going back, reloading, the two tabs and signing out.
+/// loading earlier messages, sending a message (Enter or the send button; a tap on a failed bubble sends it again, the
+/// bubble being `ev.item` of the message list), going back, reloading, the two tabs and signing out.
 fn on_event(ev: &TapEvent) {
     if screen() == Screen::SignIn {
         kubuno_mobile_signin::handle(ev);
@@ -406,6 +479,8 @@ fn on_event(ev: &TapEvent) {
         "open_conversation" => open_conversation(ev.item),
         "back" => close_thread(),
         "load_older" => load_older(),
+        "send_message" => send_message(),
+        "retry_send" => retry_send(ev.item),
         "refresh_thread" => reload_thread(),
         "refresh_list" => load_list(),
         "show_list" => show_list(),
@@ -498,8 +573,15 @@ fn open_conversation(item: Option<usize>) {
         s.screen = Screen::Conversation;
         s.thread_gen
     });
+    reset_composer();
     publish();
     fetch_thread(conv.id, gen);
+}
+
+/// Empty the composer and drop the keyboard: a draft belongs to the conversation it was typed in.
+fn reset_composer() {
+    input_set_value(COMPOSER, "");
+    input_blur();
 }
 
 /// Fetch the open thread: its members (they name the senders of a group) and its newest page of messages, two calls
@@ -540,14 +622,19 @@ fn finish_messages(gen: u64, result: Result<net::MessagePage, ApiError>) {
     if STATE.with(|s| s.borrow().thread_gen) != gen {
         return;
     }
+    // The conversation was opened on this page: it is read up to the page's newest message (none: it has no message).
+    let mut read_up_to: Option<(String, Option<String>)> = None;
     match result {
         Ok(page) => STATE.with(|s| {
             let mut s = s.borrow_mut();
             if let Some(t) = s.thread.as_mut() {
                 log::info!("KUBUNO: messages loaded: {}", page.messages.len());
-                t.status = if page.messages.is_empty() { "Aucun message pour le moment.".into() } else { String::new() };
+                let newest = page.messages.last().map(|m| m.id.clone());
                 t.has_more = page.full;
-                t.messages = page.messages;
+                // A message sent while the page was on its way is already held: keep it.
+                t.messages = merge_newer(page.messages, std::mem::take(&mut t.messages));
+                t.status = if t.messages.is_empty() { EMPTY_STATUS.into() } else { String::new() };
+                read_up_to = Some((t.id.clone(), newest));
             }
         }),
         Err(e) if session_expired(&e) => return begin_sign_in(),
@@ -560,7 +647,21 @@ fn finish_messages(gen: u64, result: Result<net::MessagePage, ApiError>) {
             });
         }
     }
+    if let Some((conv_id, newest)) = read_up_to {
+        acknowledge(&conv_id, newest.as_deref());
+    }
     publish();
+}
+
+/// The messages of a freshly loaded page, plus any message already held that the page does not carry (one sent while
+/// the page was on its way, and so newer than it): nothing the user just sent vanishes.
+fn merge_newer(mut page: Vec<Message>, held: Vec<Message>) -> Vec<Message> {
+    for m in held {
+        if !page.iter().any(|p| p.id == m.id) && page.last().is_none_or(|last| m.created_ms >= last.created_ms) {
+            page.push(m);
+        }
+    }
+    page
 }
 
 /// Reload the open thread (a tap on its status line).
@@ -637,7 +738,8 @@ fn finish_older(gen: u64, result: Result<net::MessagePage, ApiError>) {
     publish();
 }
 
-/// Back from the thread to the list; whatever is still on its way for the thread is dropped.
+/// Back from the thread to the list; whatever is still on its way for the thread is dropped (a message being sent is
+/// not: it stays in the outbox and its answer still updates the list's row).
 fn close_thread() {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -645,7 +747,162 @@ fn close_thread() {
         s.thread = None;
         s.screen = Screen::List;
     });
+    reset_composer();
     publish();
+}
+
+// ── Sending and reading ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// Queue `text` as a message of conversation `conv_id`, to be sent: trimmed, cut to [`net::TEXT_MAX`], `None` when
+/// nothing is left. The outbox is bounded: when it is full the oldest failed message (else the oldest) makes room.
+fn queue_outgoing(s: &mut State, conv_id: &str, text: &str, nonce: String, now_ms: i64) -> Option<Outgoing> {
+    let text: String = text.trim().chars().take(net::TEXT_MAX).collect();
+    if text.is_empty() {
+        return None;
+    }
+    if s.outbox.len() >= OUTBOX_MAX {
+        let drop = s.outbox.iter().position(|o| o.failed).unwrap_or(0);
+        s.outbox.remove(drop);
+    }
+    let out = Outgoing { conv_id: conv_id.to_string(), nonce, text, created_ms: now_ms, failed: false };
+    s.outbox.push(out.clone());
+    Some(out)
+}
+
+/// Send what is in the composer (Enter, or the send button): the message shows at once, paler, and the call runs on a
+/// worker; its answer makes the bubble final or red. The composer empties and keeps the keyboard for the next one.
+fn send_message() {
+    let typed = input_value(COMPOSER).unwrap_or_default();
+    // Enter and a tap on the button both drop the focus: take it back so the keyboard stays up for the next message.
+    input_focus(COMPOSER);
+    let Some(api) = api() else { return };
+    let Some(conv_id) = STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.id.clone())) else { return };
+    let queued = STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), &conv_id, &typed, net::new_nonce(), clock::now_ms()));
+    let Some(out) = queued else { return };
+    log::info!("KUBUNO: sending a message to {conv_id}");
+    input_set_value(COMPOSER, "");
+    publish();
+    // Show it even when the user had scrolled up: the pin to the newest follows from here on.
+    scroll_to_end(scroll_area_id(CONVERSATION, THREAD_SCROLL));
+    dispatch_send(api, out);
+}
+
+/// Run the send of `out` on a worker and post its outcome back.
+fn dispatch_send(api: ApiClient, out: Outgoing) {
+    spawn(async move {
+        let result = net::send_text(&api, &out.conv_id, &out.text, &out.nonce).await;
+        post_ui(move || finish_send(out.conv_id, out.nonce, result));
+    });
+}
+
+/// The module stored the message: the bubble leaves the outbox for the thread (if that thread is still open) and the
+/// list's row shows it as the conversation's newest.
+fn confirm_sent(s: &mut State, conv_id: &str, nonce: &str, message: Message) {
+    s.outbox.retain(|o| !(o.conv_id == conv_id && o.nonce == nonce));
+    let summary = message.content.summary();
+    let created = message.created_ms;
+    let me = s.me.clone();
+    if let Some(t) = s.thread.as_mut().filter(|t| t.id == conv_id) {
+        // The page may have carried it already (a reload while it was on its way).
+        if !t.messages.iter().any(|m| m.id == message.id) {
+            t.messages.push(message);
+        }
+        // A conversation with no message was saying so; it has one now (a load error stays: the history is missing).
+        if t.status == EMPTY_STATUS {
+            t.status.clear();
+        }
+    }
+    if let Some(c) = s.conversations.iter_mut().find(|c| c.id == conv_id) {
+        c.last = Some(LastMessage { sender_id: me, summary });
+        c.activity_ms = c.activity_ms.max(created);
+    }
+}
+
+fn finish_send(conv_id: String, nonce: String, result: Result<Message, ApiError>) {
+    match result {
+        Ok(message) => STATE.with(|s| confirm_sent(&mut s.borrow_mut(), &conv_id, &nonce, message)),
+        Err(e) if session_expired(&e) => return begin_sign_in(),
+        Err(e) => {
+            // Kept, red: a tap sends it again (same nonce: it cannot be posted twice).
+            log::warn!("KUBUNO: send failed: {e}");
+            STATE.with(|s| {
+                if let Some(o) = s.borrow_mut().outbox.iter_mut().find(|o| o.conv_id == conv_id && o.nonce == nonce) {
+                    o.failed = true;
+                }
+            });
+        }
+    }
+    publish();
+}
+
+/// A tap on an outgoing bubble (`item` = its row of the message list): if it is one that failed, send it again. The
+/// unsent messages come after the module's in the list, so a row past the held messages is an outbox entry.
+fn retry_send(item: Option<usize>) {
+    let Some(api) = api() else { return };
+    let Some(out) = STATE.with(|s| take_retry(&mut s.borrow_mut(), item)) else { return };
+    publish();
+    dispatch_send(api, out);
+}
+
+/// The failed message behind row `item` of the open thread's message list, put back on its way (`None` when the row is
+/// not a failed unsent message: a sent one, one still on its way, or no row).
+fn take_retry(s: &mut State, item: Option<usize>) -> Option<Outgoing> {
+    let t = s.thread.as_ref()?;
+    let (id, held) = (t.id.clone(), t.messages.len());
+    let nth = item?.checked_sub(held)?;
+    let out = s.outbox.iter_mut().filter(|o| o.conv_id == id).nth(nth)?;
+    if !out.failed {
+        return None;
+    }
+    out.failed = false;
+    Some(out.clone())
+}
+
+/// Take the unread marks off the row of conversation `id` (it is being read), returning what they were - `(count,
+/// marked unread by hand)` - or `None` when the row was not unread (nothing to tell the module).
+fn clear_unread(s: &mut State, id: &str) -> Option<(i64, bool)> {
+    let c = s.conversations.iter_mut().find(|c| c.id == id)?;
+    if !c.unread() {
+        return None;
+    }
+    let before = (c.unread_count, c.is_unread);
+    c.unread_count = 0;
+    c.is_unread = false;
+    Some(before)
+}
+
+/// The conversation `conv_id` was opened on its newest message `newest` (`None`: it has no message): if it was unread,
+/// mark it read - the badge clears at once and the module is told on a worker (the senders see their messages read, the
+/// other devices clear the badge too). Without a message to read up to, only a hand-set "unread" mark can be cleared.
+fn acknowledge(conv_id: &str, newest: Option<&str>) {
+    let Some(api) = api() else { return };
+    let Some(before) = STATE.with(|s| clear_unread(&mut s.borrow_mut(), conv_id)) else { return };
+    log::info!("KUBUNO: marking {conv_id} read");
+    let (conv_id, newest) = (conv_id.to_string(), newest.map(str::to_string));
+    spawn(async move {
+        let result = match &newest {
+            Some(newest) => net::mark_read(&api, &conv_id, newest).await,
+            None => net::clear_unread_mark(&api, &conv_id).await,
+        };
+        post_ui(move || finish_acknowledge(conv_id, before, result));
+    });
+}
+
+fn finish_acknowledge(conv_id: String, before: (i64, bool), result: Result<(), ApiError>) {
+    match result {
+        Ok(()) => {}
+        Err(e) if session_expired(&e) => begin_sign_in(),
+        Err(e) => {
+            // The module did not take it: the row says what is true again.
+            log::warn!("KUBUNO: mark read failed: {e}");
+            STATE.with(|s| {
+                if let Some(c) = s.borrow_mut().conversations.iter_mut().find(|c| c.id == conv_id).filter(|c| !c.unread()) {
+                    (c.unread_count, c.is_unread) = before;
+                }
+            });
+            publish();
+        }
+    }
 }
 
 // ── Account ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -664,7 +921,9 @@ fn begin_sign_in() {
         s.thread = None;
         s.thread_gen = s.thread_gen.wrapping_add(1);
         s.members.clear();
+        s.outbox.clear();
     });
+    reset_composer();
     kubuno_mobile_signin::start("Kubuno Chat", signed_in);
 }
 
@@ -832,6 +1091,11 @@ mod tests {
         items.iter().map(|i| i.text(key).unwrap_or_default().to_string()).collect()
     }
 
+    /// Whether a flag of a scope is on, the way the renderer reads `Visible="{Bind flag}"` (an absent key is off).
+    fn on(scope: &Scope, key: &str) -> bool {
+        scope.text(key).is_some_and(|t| !matches!(t.trim().to_ascii_lowercase().as_str(), "" | "false" | "0" | "no" | "off"))
+    }
+
     #[test]
     fn every_screen_renders() {
         for src in VIEWS {
@@ -869,12 +1133,20 @@ mod tests {
     }
 
     #[test]
-    fn exactly_one_colour_variant_is_published() {
-        let s = with_slots(Scope::new(), "av", Some(3));
-        let shown: Vec<usize> = (0..AVATAR_SLOTS).filter(|i| !s.items(&format!("av{i}")).expect("list").is_empty()).collect();
-        assert_eq!(shown, [3]);
-        let none = with_slots(Scope::new(), "sn", None);
-        assert!((0..AVATAR_SLOTS).all(|i| none.items(&format!("sn{i}")).expect("list").is_empty()));
+    fn every_avatar_slot_has_a_circle_colour_and_a_readable_name_colour() {
+        assert_eq!(AVATAR_COLORS.len(), AVATAR_SLOTS);
+        assert_eq!(SENDER_COLORS.len(), AVATAR_SLOTS);
+        for c in AVATAR_COLORS.iter().chain(SENDER_COLORS.iter()) {
+            assert!(c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit()), "{c}");
+        }
+        // The slot of a name picks its colour: the same name always gets the same one.
+        let slot = avatar_slot("Alice Nguyen");
+        assert_eq!(AVATAR_COLORS[slot], AVATAR_COLORS[avatar_slot("Alice Nguyen")]);
+        assert!((0..50).all(|i| avatar_slot(&format!("name{i}")) < AVATAR_SLOTS));
+        // A flag is "1" or empty, and the renderer's rule reads exactly that.
+        assert!(on(&Scope::new().set("f", flag(true)), "f"));
+        assert!(!on(&Scope::new().set("f", flag(false)), "f"));
+        assert!(!on(&Scope::new(), "f"), "an absent flag hides");
     }
 
     #[test]
@@ -914,18 +1186,14 @@ mod tests {
         assert_eq!(alice.text("time"), Some("09:42"));
         assert_eq!(alice.text("initials"), Some("AN"));
         assert_eq!(alice.text("count"), Some("3"));
-        assert_eq!(alice.items("title_unread").map(<[_]>::len), Some(1));
-        assert_eq!(alice.items("title_read").map(<[_]>::len), Some(0));
-        assert_eq!(alice.items("time_unread").map(<[_]>::len), Some(1));
-        assert_eq!(alice.items("badge").map(<[_]>::len), Some(1));
-        let colours = (0..AVATAR_SLOTS).filter(|i| alice.items(&format!("av{i}")).is_some_and(|l| !l.is_empty())).count();
-        assert_eq!(colours, 1, "one avatar colour");
+        assert!(on(alice, "unread") && !on(alice, "read"), "an unread row gets the bold title and the blue time");
+        assert!(on(alice, "has_badge"));
+        assert_eq!(alice.text("avatar_bg"), Some(AVATAR_COLORS[avatar_slot("Alice Nguyen")]), "the avatar colour is bound per row");
 
         let lea = &rows[1];
         assert_eq!(lea.text("time"), Some("Hier"));
-        assert_eq!(lea.items("title_unread").map(<[_]>::len), Some(0));
-        assert_eq!(lea.items("title_read").map(<[_]>::len), Some(1));
-        assert_eq!(lea.items("badge").map(<[_]>::len), Some(0), "no badge when nothing is unread");
+        assert!(!on(lea, "unread") && on(lea, "read"));
+        assert!(!on(lea, "has_badge"), "no badge when nothing is unread");
 
         let thomas = &rows[2];
         assert_eq!(thomas.text("preview"), Some("Vous : parfait, je m'en occupe"), "one's own last message is led by Vous");
@@ -939,8 +1207,8 @@ mod tests {
         listing(vec![c]);
         let scope = scope();
         let row = &scope.items("rows").expect("rows")[0];
-        assert_eq!(row.items("title_unread").map(<[_]>::len), Some(1));
-        assert_eq!(row.items("badge").map(<[_]>::len), Some(0));
+        assert!(on(row, "unread") && !on(row, "read"));
+        assert!(!on(row, "has_badge"));
     }
 
     #[test]
@@ -968,10 +1236,11 @@ mod tests {
     #[test]
     fn the_list_status_line_is_there_only_when_there_is_something_to_say() {
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
-        assert_eq!(scope().items("status_line").map(<[_]>::len), Some(0));
+        assert!(!on(&scope(), "list_has_status"));
         STATE.with(|s| s.borrow_mut().list_status = "Chargement…".into());
         let scope = scope();
-        assert_eq!(texts(scope.items("status_line").expect("status"), "text"), ["Chargement…"]);
+        assert!(on(&scope, "list_has_status"));
+        assert_eq!(scope.text("list_status"), Some("Chargement…"));
     }
 
     #[test]
@@ -1018,7 +1287,8 @@ mod tests {
         assert_eq!((id.as_str(), title.as_str(), status.as_str()), ("new", "Récente", "Chargement…"));
         let scope = scope();
         assert_eq!(scope.text("thread_title"), Some("Récente"));
-        assert_eq!(texts(scope.items("thread_status").expect("status"), "text"), ["Chargement…"]);
+        assert!(on(&scope, "thread_has_status"));
+        assert_eq!(scope.text("thread_status"), Some("Chargement…"));
     }
 
     #[test]
@@ -1068,29 +1338,46 @@ mod tests {
         assert_eq!(rows.len(), 4);
 
         // Day separators open each day; the first row has no extra gap above it.
-        assert_eq!(texts(rows[0].items("day").expect("day"), "label"), ["HIER"]);
-        assert_eq!(rows[0].items("run_gap").map(<[_]>::len), Some(0));
-        assert_eq!(texts(rows[1].items("day").expect("day"), "label"), ["AUJOURD'HUI"]);
-        assert_eq!(rows[2].items("day").map(<[_]>::len), Some(0), "same day: no separator");
-        assert_eq!(rows[3].items("day").map(<[_]>::len), Some(0));
+        assert!(on(&rows[0], "has_day") && !on(&rows[0], "run_gap"));
+        assert_eq!(rows[0].text("day_label"), Some("HIER"));
+        assert!(on(&rows[1], "has_day"));
+        assert_eq!(rows[1].text("day_label"), Some("AUJOURD'HUI"));
+        assert!(!on(&rows[2], "has_day"), "same day: no separator");
+        assert!(!on(&rows[3], "has_day"));
 
-        // Incoming on the left (sender "u2"), outgoing on the right (sender "me").
-        let incoming = rows[0].items("in").expect("in");
-        assert_eq!((incoming.len(), rows[0].items("out").map(<[_]>::len)), (1, Some(0)));
-        assert_eq!(incoming[0].text("text"), Some("Salut !"));
-        assert_eq!(incoming[0].text("time"), Some("20:00"));
-        let outgoing = rows[1].items("out").expect("out");
-        assert_eq!((outgoing.len(), rows[1].items("in").map(<[_]>::len)), (1, Some(0)));
-        assert_eq!(outgoing[0].text("text"), Some("Oui bien sûr, 9h ça te va ?"));
-        assert_eq!(outgoing[0].text("time"), Some("09:30"));
+        // Incoming on the left (sender "u2"), outgoing on the right (sender "me"): exactly one of the two flags is on.
+        assert!(on(&rows[0], "is_in") && !on(&rows[0], "is_out"));
+        assert_eq!((rows[0].text("text"), rows[0].text("time")), (Some("Salut !"), Some("20:00")));
+        assert!(on(&rows[1], "is_out") && !on(&rows[1], "is_in"));
+        assert_eq!((rows[1].text("text"), rows[1].text("time")), (Some("Oui bien sûr, 9h ça te va ?"), Some("09:30")));
 
         // The sender changes at m4 (and not between m2 and m3): extra space there only.
-        assert_eq!(rows[2].items("run_gap").map(<[_]>::len), Some(0));
-        assert_eq!(rows[3].items("run_gap").map(<[_]>::len), Some(1));
+        assert!(!on(&rows[2], "run_gap"));
+        assert!(on(&rows[3], "run_gap"));
 
         // A direct thread never names its sender.
-        let names_shown = (0..AVATAR_SLOTS).filter(|i| incoming[0].items(&format!("sn{i}")).is_some_and(|l| !l.is_empty())).count();
-        assert_eq!(names_shown, 0);
+        assert!(rows.iter().all(|r| !on(r, "show_sender")));
+    }
+
+    #[test]
+    fn each_bubble_binds_its_own_colours() {
+        reset();
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.me = "me".into();
+            s.thread = Some(thread(
+                "c1",
+                "Alice",
+                false,
+                vec![msg("m1", "u2", "2026-10-19T09:00:00Z", "reçu"), msg("m2", "me", "2026-10-19T09:01:00Z", "envoyé")],
+            ));
+        });
+        let scope = scope();
+        let rows = scope.items("messages").expect("messages");
+        // Incoming: white bubble, dark text, grey time.
+        assert_eq!((rows[0].text("bubble_bg"), rows[0].text("text_color"), rows[0].text("time_color")), (Some("#FFFFFF"), Some("#111827"), Some("#9AA0A6")));
+        // Outgoing: the blue bubble, white text, pale-blue time.
+        assert_eq!((rows[1].text("bubble_bg"), rows[1].text("text_color"), rows[1].text("time_color")), (Some("#2563EB"), Some("#FFFFFF"), Some("#CDE0FF")));
     }
 
     #[test]
@@ -1103,8 +1390,8 @@ mod tests {
         });
         let in_paris = STATE.with(|s| build_scope(&s.borrow(), now(), cet));
         let row = &in_paris.items("messages").expect("messages")[0];
-        assert_eq!(row.items("in").expect("in")[0].text("time"), Some("00:30"));
-        assert_eq!(texts(row.items("day").expect("day"), "label"), ["20 OCTOBRE 2026"], "the next local day");
+        assert_eq!(row.text("time"), Some("00:30"));
+        assert_eq!(row.text("day_label"), Some("20 OCTOBRE 2026"), "the next local day");
     }
 
     #[test]
@@ -1126,40 +1413,43 @@ mod tests {
                     msg("m2", "u7", "2026-10-19T09:01:00Z", "Vous avez vu ?"),
                     msg("m3", "u8", "2026-10-19T09:02:00Z", "Oui"),
                     msg("m4", "u9", "2026-10-19T09:03:00Z", "Moi non"),
+                    msg("m5", "me", "2026-10-19T09:04:00Z", "Je regarde"),
                 ],
             ));
         });
         let scope = scope();
         let rows = scope.items("messages").expect("messages");
-        let sender_of = |i: usize| -> Option<(String, usize)> {
-            let bubble = &rows[i].items("in")?[0];
-            let slot = (0..AVATAR_SLOTS).find(|k| bubble.items(&format!("sn{k}")).is_some_and(|l| !l.is_empty()))?;
-            Some((bubble.text("sender")?.to_string(), slot))
-        };
-        let (name, slot) = sender_of(0).expect("the first message of a run names its sender");
-        assert_eq!((name.as_str(), slot), ("Marc", avatar_slot("u7")));
-        assert!(sender_of(1).is_none(), "the second message of the same run does not repeat the name");
-        assert_eq!(sender_of(2).map(|s| s.0).as_deref(), Some("Léa"));
-        assert_eq!(sender_of(3).map(|s| s.0).as_deref(), Some("Participant"), "a sender whose name is unknown");
-        // The sender's text is still published on the bubble that does not show it (the view only reveals the colour variant).
-        assert_eq!(rows[1].items("in").expect("in")[0].text("sender"), Some("Marc"));
+        assert!(on(&rows[0], "show_sender"), "the first message of a run names its sender");
+        assert_eq!(rows[0].text("sender"), Some("Marc"));
+        assert_eq!(rows[0].text("sender_color"), Some(SENDER_COLORS[avatar_slot("u7")]), "in the sender's own colour");
+        assert!(!on(&rows[1], "show_sender"), "the second message of the same run does not repeat the name");
+        assert!(on(&rows[2], "show_sender"));
+        assert_eq!(rows[2].text("sender"), Some("Léa"));
+        assert_eq!(rows[2].text("sender_color"), Some(SENDER_COLORS[avatar_slot("u8")]));
+        assert!(on(&rows[3], "show_sender"));
+        assert_eq!(rows[3].text("sender"), Some("Participant"), "a sender whose name is unknown");
+        // One's own bubble never names its sender, in a group either.
+        assert!(!on(&rows[4], "show_sender"));
+        // The sender's text is still published on the bubble that does not show it (the view only reveals it).
+        assert_eq!(rows[1].text("sender"), Some("Marc"));
     }
 
     #[test]
     fn the_group_header_lists_the_members_then_how_many_there_are() {
         reset();
         STATE.with(|s| s.borrow_mut().thread = Some(thread("g1", "Équipe", true, Vec::new())));
-        assert_eq!(texts(scope().items("subtitle_line").expect("line"), "text"), ["3 participants"]);
+        let subtitle = |scope: &Scope| on(scope, "has_subtitle").then(|| scope.text("subtitle").map(str::to_string)).flatten();
+        assert_eq!(subtitle(&scope()).as_deref(), Some("3 participants"));
         STATE.with(|s| {
             s.borrow_mut().members.insert(
                 "g1".into(),
                 vec![Member { user_id: "a".into(), name: "Alice".into() }, Member { user_id: "b".into(), name: "Marc".into() }],
             );
         });
-        assert_eq!(texts(scope().items("subtitle_line").expect("line"), "text"), ["Alice, Marc"]);
+        assert_eq!(subtitle(&scope()).as_deref(), Some("Alice, Marc"));
         // A direct conversation has no subtitle.
         STATE.with(|s| s.borrow_mut().thread = Some(thread("c1", "Alice", false, Vec::new())));
-        assert_eq!(scope().items("subtitle_line").map(<[_]>::len), Some(0));
+        assert_eq!(subtitle(&scope()), None);
         // A very long member list is cut.
         let many: Vec<Member> = (0..40).map(|i| Member { user_id: format!("u{i}"), name: format!("Participante {i}") }).collect();
         STATE.with(|s| {
@@ -1167,8 +1457,7 @@ mod tests {
             s.members.insert("g1".into(), many);
             s.thread = Some(thread("g1", "Équipe", true, Vec::new()));
         });
-        let scope = scope();
-        assert_eq!(scope.items("subtitle_line").expect("line")[0].text("text").map(|t| t.chars().count()), Some(SUBTITLE_MAX));
+        assert_eq!(subtitle(&scope()).map(|t| t.chars().count()), Some(SUBTITLE_MAX));
     }
 
     #[test]
@@ -1186,8 +1475,8 @@ mod tests {
         });
         let scope = scope();
         let rows = scope.items("messages").expect("messages");
-        assert_eq!(rows[0].items("in").expect("in")[0].text("text"), Some("Ce message a été supprimé"));
-        assert_eq!(rows[1].items("in").expect("in")[0].text("text"), Some("Message non pris en charge"));
+        assert_eq!(rows[0].text("text"), Some("Ce message a été supprimé"));
+        assert_eq!(rows[1].text("text"), Some("Message non pris en charge"));
     }
 
     #[test]
@@ -1211,7 +1500,8 @@ mod tests {
         assert_eq!((count, has_more, status.as_str()), (2, true, ""));
         // A full page offers the earlier messages.
         let scope = scope();
-        assert_eq!(texts(scope.items("older").expect("older"), "text"), ["Charger les messages précédents"]);
+        assert!(on(&scope, "has_older"));
+        assert_eq!(scope.text("older_text"), Some("Charger les messages précédents"));
     }
 
     #[test]
@@ -1221,7 +1511,7 @@ mod tests {
         let gen = STATE.with(|s| s.borrow().thread_gen);
         finish_messages(gen, Ok(net::MessagePage::default()));
         assert_eq!(STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.status.clone())).as_deref(), Some("Aucun message pour le moment."));
-        assert_eq!(scope().items("older").map(<[_]>::len), Some(0), "nothing older than nothing");
+        assert!(!on(&scope(), "has_older"), "nothing older than nothing");
 
         finish_messages(gen, Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
         assert!(STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.status.clone())).is_some_and(|s| s.starts_with("Impossible de charger")));
@@ -1254,7 +1544,8 @@ mod tests {
 
         // Simulate the in-flight state, then both answers.
         STATE.with(|s| s.borrow_mut().thread.as_mut().expect("thread").loading_older = true);
-        assert_eq!(texts(scope().items("older").expect("older"), "text"), ["Chargement…"]);
+        assert!(on(&scope(), "has_older"));
+        assert_eq!(scope().text("older_text"), Some("Chargement…"));
         finish_older(3, Ok(net::MessagePage { messages: vec![msg("m1", "u2", "2026-10-19T09:00:00Z", "a")], full: true }));
         assert_eq!(STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.messages.len())), Some(1), "a stale answer changes nothing");
         finish_older(4, Ok(net::MessagePage { messages: vec![msg("m1", "u2", "2026-10-19T09:00:00Z", "a")], full: false }));
@@ -1264,7 +1555,7 @@ mod tests {
             (t.messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), t.has_more, t.loading_older)
         });
         assert_eq!((ids, has_more, loading), (vec!["m1".to_string(), "m5".to_string()], false, false));
-        assert_eq!(scope().items("older").map(<[_]>::len), Some(0), "no more to load");
+        assert!(!on(&scope(), "has_older"), "no more to load");
 
         // A failed older page keeps the button and clears the spinner.
         STATE.with(|s| {
@@ -1327,6 +1618,319 @@ mod tests {
         assert_eq!(scope.text("account_email"), Some("zzandroid2@kubuno.local"));
         STATE.with(|s| s.borrow_mut().account_username.clear());
         assert_eq!(self::scope().text("account_handle"), Some("dev.kubuno.com"));
+    }
+
+    /// A signed-in state on an open thread of conversation `c1` (listed too), me = "me".
+    fn open_thread(messages: Vec<Message>) {
+        listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.screen = Screen::Conversation;
+            s.thread = Some(thread("c1", "Alice", false, messages));
+        });
+    }
+
+    fn queue(text: &str, nonce: &str) -> Option<Outgoing> {
+        STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), "c1", text, nonce.into(), at("2026-10-19T10:00:00Z")))
+    }
+
+    fn last_row() -> Scope {
+        scope().items("messages").and_then(<[Scope]>::last).cloned().expect("a row")
+    }
+
+    #[test]
+    fn a_message_being_sent_shows_at_once_paler_then_becomes_final() {
+        open_thread(vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "Salut")]);
+        STATE.with(|s| s.borrow_mut().thread.as_mut().expect("thread").status = EMPTY_STATUS.into());
+        let out = queue("  Bonjour  ", "n1").expect("queued");
+        assert_eq!((out.text.as_str(), out.nonce.as_str(), out.failed), ("Bonjour", "n1", false), "trimmed, on its way");
+
+        // On its way: an outgoing bubble, paler, with "Envoi…" as its time, after the module's messages.
+        let row = last_row();
+        assert!(on(&row, "is_out") && !on(&row, "is_in"));
+        assert_eq!(row.text("text"), Some("Bonjour"));
+        assert_eq!((row.text("bubble_bg"), row.text("time"), row.text("time_color")), (Some(SENDING_BG), Some("Envoi…"), Some(SENDING_TIME)));
+        assert_eq!(scope().items("messages").map(<[Scope]>::len), Some(2));
+
+        // The module answers: the bubble leaves the outbox for the thread and turns final blue with its time.
+        let stored = Message { content: net::Content { text: Some("Bonjour".into()), ..Default::default() }, ..msg("m2", "me", "2026-10-19T10:00:01Z", "") };
+        STATE.with(|s| confirm_sent(&mut s.borrow_mut(), "c1", "n1", stored.clone()));
+        assert!(STATE.with(|s| s.borrow().outbox.is_empty()));
+        let rows = scope();
+        let rows = rows.items("messages").expect("messages");
+        assert_eq!(rows.len(), 2, "still one bubble, not two");
+        assert_eq!((rows[1].text("bubble_bg"), rows[1].text("time"), rows[1].text("text")), (Some(OUT_BG), Some("10:00"), Some("Bonjour")));
+        assert_eq!(STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.status.clone())).as_deref(), Some(""), "the empty notice goes");
+
+        // The conversation's row in the list shows it as the newest.
+        let (last, activity) = STATE.with(|s| {
+            let s = s.borrow();
+            (s.conversations[0].last.clone(), s.conversations[0].activity_ms)
+        });
+        assert_eq!(last, Some(LastMessage { sender_id: "me".into(), summary: "Bonjour".into() }));
+        assert_eq!(activity, at("2026-10-19T10:00:01Z"));
+
+        // The same answer again (a reload that carried it) adds nothing.
+        STATE.with(|s| confirm_sent(&mut s.borrow_mut(), "c1", "n1", stored));
+        assert_eq!(scope().items("messages").map(<[Scope]>::len), Some(2));
+    }
+
+    #[test]
+    fn a_failed_load_notice_is_not_cleared_by_a_send() {
+        open_thread(Vec::new());
+        STATE.with(|s| s.borrow_mut().thread.as_mut().expect("thread").status = "Impossible de charger les messages. Touchez pour réessayer.".into());
+        queue("coucou", "n1");
+        STATE.with(|s| confirm_sent(&mut s.borrow_mut(), "c1", "n1", msg("m1", "me", "2026-10-19T10:00:00Z", "coucou")));
+        assert!(STATE.with(|s| s.borrow().thread.as_ref().is_some_and(|t| t.status.starts_with("Impossible"))), "the history is still missing");
+    }
+
+    #[test]
+    fn nothing_is_queued_for_a_blank_text_and_the_text_is_capped() {
+        open_thread(Vec::new());
+        assert!(queue("", "n").is_none() && queue("   \n ", "n").is_none());
+        assert!(STATE.with(|s| s.borrow().outbox.is_empty()));
+        let long = "é".repeat(net::TEXT_MAX + 50);
+        let out = queue(&long, "n2").expect("queued");
+        assert_eq!(out.text.chars().count(), net::TEXT_MAX, "cut to what one send carries");
+    }
+
+    #[test]
+    fn the_outbox_is_bounded_and_the_failed_go_first() {
+        open_thread(Vec::new());
+        for i in 0..OUTBOX_MAX {
+            queue(&format!("m{i}"), &format!("n{i}"));
+        }
+        // Make the third one failed: when room is needed, it goes before the oldest.
+        STATE.with(|s| s.borrow_mut().outbox[2].failed = true);
+        queue("newest", "nn").expect("queued");
+        let nonces: Vec<String> = STATE.with(|s| s.borrow().outbox.iter().map(|o| o.nonce.clone()).collect());
+        assert_eq!(nonces.len(), OUTBOX_MAX);
+        assert!(!nonces.contains(&"n2".to_string()) && nonces.contains(&"n0".to_string()) && nonces.last().map(String::as_str) == Some("nn"));
+        // With none failed, the oldest goes.
+        queue("again", "n3x").expect("queued");
+        assert!(STATE.with(|s| !s.borrow().outbox.iter().any(|o| o.nonce == "n0")));
+        assert_eq!(STATE.with(|s| s.borrow().outbox.len()), OUTBOX_MAX);
+    }
+
+    #[test]
+    fn a_failed_send_turns_red_and_a_tap_sends_it_again_with_the_same_nonce() {
+        let held = vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "Salut"), msg("m2", "me", "2026-10-19T09:31:00Z", "Re")];
+        open_thread(held);
+        queue("un", "n1");
+        queue("deux", "n2");
+        // Another conversation's unsent message must not shift the rows of this thread.
+        STATE.with(|s| s.borrow_mut().outbox.insert(0, Outgoing { conv_id: "other".into(), nonce: "x".into(), text: "ailleurs".into(), created_ms: 1, failed: true }));
+
+        finish_send("c1".into(), "n2".into(), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        let scope = scope();
+        let rows = scope.items("messages").expect("messages");
+        assert_eq!(rows.len(), 4, "the module's two, then the two of this thread");
+        assert_eq!((rows[2].text("bubble_bg"), rows[2].text("time")), (Some(SENDING_BG), Some("Envoi…")), "the first is still on its way");
+        assert_eq!((rows[3].text("bubble_bg"), rows[3].text("time")), (Some(FAILED_BG), Some(FAILED_NOTICE)));
+        assert_eq!(rows[3].text("time_color"), Some(FAILED_TIME));
+        assert_eq!(screen(), Screen::Conversation, "an offline error does not sign the user out");
+
+        // A tap on a sent bubble (row 1), on one still on its way (row 2) or on nothing does not send anything.
+        for item in [Some(0), Some(1), Some(2), Some(9), None] {
+            assert!(STATE.with(|s| take_retry(&mut s.borrow_mut(), item)).is_none(), "{item:?}");
+        }
+        // A tap on the failed one (row 3) puts it back on its way, as the same message.
+        let again = STATE.with(|s| take_retry(&mut s.borrow_mut(), Some(3))).expect("the failed message");
+        assert_eq!((again.conv_id.as_str(), again.nonce.as_str(), again.text.as_str(), again.failed), ("c1", "n2", "deux", false));
+        assert_eq!(last_row().text("bubble_bg"), Some(SENDING_BG));
+        // It cannot be taken twice.
+        assert!(STATE.with(|s| take_retry(&mut s.borrow_mut(), Some(3))).is_none());
+    }
+
+    #[test]
+    fn an_answer_for_a_closed_thread_still_updates_the_list() {
+        listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n1".into(), text: "tard".into(), created_ms: 1, failed: false });
+        });
+        STATE.with(|s| confirm_sent(&mut s.borrow_mut(), "c1", "n1", msg("m1", "me", "2026-10-19T10:00:00Z", "tard")));
+        assert!(STATE.with(|s| s.borrow().outbox.is_empty() && s.borrow().thread.is_none()));
+        assert_eq!(STATE.with(|s| s.borrow().conversations[0].last.as_ref().map(|l| l.summary.clone())).as_deref(), Some("tard"));
+        let rows = scope();
+        assert_eq!(rows.items("rows").expect("rows")[0].text("preview"), Some("Vous : tard"));
+        // A failure after leaving keeps the message for when the conversation is opened again.
+        STATE.with(|s| s.borrow_mut().outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n2".into(), text: "perdu".into(), created_ms: 1, failed: false }));
+        finish_send("c1".into(), "n2".into(), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        open_conversation(Some(0));
+        assert_eq!(last_row().text("bubble_bg"), Some(FAILED_BG));
+    }
+
+    #[test]
+    fn a_message_sent_while_the_page_loads_is_kept_by_the_page() {
+        let sent = msg("m9", "me", "2026-10-19T10:00:00Z", "pendant");
+        let page = vec![msg("m1", "u2", "2026-10-19T09:00:00Z", "a"), msg("m2", "u2", "2026-10-19T09:30:00Z", "b")];
+        let merged = merge_newer(page.clone(), vec![sent.clone()]);
+        assert_eq!(merged.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["m1", "m2", "m9"]);
+        // The page already carries it: no duplicate.
+        assert_eq!(merge_newer(vec![page[0].clone(), sent.clone()], vec![sent]).len(), 2);
+        // Nothing held: the page as it is.
+        assert_eq!(merge_newer(page, Vec::new()).len(), 2);
+    }
+
+    #[test]
+    fn opening_an_unread_conversation_marks_it_read_and_a_failure_puts_the_badge_back() {
+        let mut unread = conv("c1", "Alice", "2026-10-19T09:42:00Z");
+        unread.unread_count = 3;
+        let mut by_hand = conv("c2", "Léa", "2026-10-19T09:00:00Z");
+        by_hand.is_unread = true;
+        listing(vec![unread, by_hand, conv("c3", "Marc", "2026-10-18T09:00:00Z")]);
+
+        let before = STATE.with(|s| clear_unread(&mut s.borrow_mut(), "c1"));
+        assert_eq!(before, Some((3, false)));
+        assert!(!STATE.with(|s| s.borrow().conversations[0].unread()), "the badge clears at once");
+        assert_eq!(STATE.with(|s| clear_unread(&mut s.borrow_mut(), "c1")), None, "already read: the module is not told twice");
+        assert_eq!(STATE.with(|s| clear_unread(&mut s.borrow_mut(), "c3")), None, "a read conversation has nothing to mark");
+        assert_eq!(STATE.with(|s| clear_unread(&mut s.borrow_mut(), "nope")), None);
+        // Marked unread by hand: reading it clears the mark.
+        assert_eq!(STATE.with(|s| clear_unread(&mut s.borrow_mut(), "c2")), Some((0, true)));
+        assert!(!STATE.with(|s| s.borrow().conversations[1].unread()));
+
+        // The module took it: nothing changes. It did not: the row says what is true again.
+        finish_acknowledge("c1".into(), (3, false), Ok(()));
+        assert!(!STATE.with(|s| s.borrow().conversations[0].unread()));
+        finish_acknowledge("c1".into(), (3, false), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        assert_eq!(STATE.with(|s| (s.borrow().conversations[0].unread_count, s.borrow().conversations[0].unread())), (3, true));
+        let scope = scope();
+        assert!(on(&scope.items("rows").expect("rows")[0], "has_badge"));
+        // A failure must not undo an unread state that is newer than the call (a message landed meanwhile).
+        STATE.with(|s| s.borrow_mut().conversations[1].unread_count = 1);
+        finish_acknowledge("c2".into(), (0, true), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        assert_eq!(STATE.with(|s| s.borrow().conversations[1].unread_count), 1);
+    }
+
+    #[test]
+    fn a_page_load_does_not_touch_the_unread_marks_without_a_session() {
+        // Marking read needs the session's client: with none (a tool rendering the views), nothing is cleared
+        // behind the module's back.
+        let mut unread = conv("c1", "Alice", "2026-10-19T09:42:00Z");
+        unread.unread_count = 2;
+        listing(vec![unread]);
+        open_conversation(Some(0));
+        let gen = STATE.with(|s| s.borrow().thread_gen);
+        finish_messages(gen, Ok(net::MessagePage { messages: vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "x")], full: false }));
+        assert_eq!(STATE.with(|s| s.borrow().conversations[0].unread_count), 2);
+    }
+
+    // ── The views with the real renderer ──────────────────────────────────────────────────────────────────────────
+
+    /// The `outgoing_bubble` rows (the message list's row index of each) the renderer lays out for the open thread.
+    fn outgoing_rows() -> Vec<usize> {
+        set_data(scope());
+        let hits = kubuno_mobile_render::view_hits(CONVERSATION, 1080, 2340, None, None);
+        let mut items: Vec<usize> =
+            hits.iter().filter(|h| h.name.as_deref() == Some("outgoing_bubble")).filter_map(|h| h.item).collect();
+        items.sort_unstable();
+        items
+    }
+
+    /// How many pixels of `pm` are exactly the opaque colour `#RRGGBB`.
+    fn pixels_of(pm: &kubuno_mobile_render::tiny_skia::Pixmap, hex: &str) -> usize {
+        let v = u32::from_str_radix(&hex[1..], 16).expect("hex");
+        let (r, g, b) = ((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        pm.pixels().iter().filter(|p| (p.red(), p.green(), p.blue(), p.alpha()) == (r, g, b, 255)).count()
+    }
+
+    #[test]
+    fn an_outgoing_bubble_exists_only_for_the_rows_that_are_outgoing() {
+        let sender = |i: usize| if [1, 4, 5].contains(&i) { "me" } else { "u2" };
+        open_thread((0..8).map(|i| msg(&format!("m{i}"), sender(i), "2026-10-19T09:30:00Z", "x")).collect());
+        // Visible="{Bind is_out}" drops the bubble of the incoming rows: only rows 1, 4 and 5 have one.
+        assert_eq!(outgoing_rows(), [1, 4, 5]);
+        // An unsent message is one more outgoing row, after the module's.
+        queue("encore", "n1");
+        assert_eq!(outgoing_rows(), [1, 4, 5, 8]);
+    }
+
+    #[test]
+    fn the_thread_opens_on_the_newest_message() {
+        // 80 outgoing messages: far more than one screen holds, so where the list opens shows in which rows are on screen.
+        open_thread((0..80).map(|i| msg(&format!("m{i}"), "me", "2026-10-19T09:30:00Z", "x")).collect());
+        let rows = outgoing_rows();
+        assert!(rows.contains(&79), "the newest message is on screen: {rows:?}");
+        assert!(!rows.contains(&0), "the oldest is scrolled out of sight: {rows:?}");
+        // The scroll id the app drives is the renderer's own for the thread's list.
+        set_data(scope());
+        let (_, scrolls) = kubuno_mobile_render::view_targets(CONVERSATION, 1080, 2340, None, None);
+        assert!(scrolls.iter().any(|t| t.id == scroll_area_id(CONVERSATION, THREAD_SCROLL)), "{scrolls:?}");
+    }
+
+    #[test]
+    fn each_bubbles_bound_colour_reaches_the_pixels() {
+        open_thread(vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "x"), msg("m2", "me", "2026-10-19T09:31:00Z", "y")]);
+        set_data(scope());
+        let sent = kubuno_mobile_render::render_view(CONVERSATION, 1080, 2340, None, None).expect("render");
+        assert!(pixels_of(&sent, OUT_BG) > 5000, "the sent bubble is blue (and so is the send button)");
+        assert_eq!(pixels_of(&sent, SENDING_BG) + pixels_of(&sent, FAILED_BG), 0, "no unsent bubble yet");
+
+        queue("en route", "n1");
+        set_data(scope());
+        let sending = kubuno_mobile_render::render_view(CONVERSATION, 1080, 2340, None, None).expect("render");
+        assert!(pixels_of(&sending, SENDING_BG) > 300, "the message on its way is paler");
+
+        finish_send("c1".into(), "n1".into(), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        set_data(scope());
+        let failed = kubuno_mobile_render::render_view(CONVERSATION, 1080, 2340, None, None).expect("render");
+        assert!(pixels_of(&failed, FAILED_BG) > 300, "the failed message is red");
+        assert_eq!(pixels_of(&failed, SENDING_BG), 0);
+    }
+
+    #[test]
+    fn the_avatars_are_bound_per_row() {
+        // The list: each row's avatar circle is in its own bound colour.
+        let names = ["Alice Nguyen", "Léa Rousseau", "Thomas Petit", "Marc Dubois"];
+        listing(names.iter().enumerate().map(|(i, n)| conv(&format!("c{i}"), n, "2026-10-19T09:42:00Z")).collect());
+        set_data(scope());
+        let list = kubuno_mobile_render::render_view(CONVERSATIONLIST, 1080, 2340, None, None).expect("render");
+        for n in names {
+            assert!(pixels_of(&list, AVATAR_COLORS[avatar_slot(n)]) > 1000, "{n}");
+        }
+        // The thread header's avatar too.
+        open_thread(Vec::new());
+        STATE.with(|s| s.borrow_mut().thread = Some(thread("c1", "Léa Rousseau", false, Vec::new())));
+        set_data(scope());
+        let header = kubuno_mobile_render::render_view(CONVERSATION, 1080, 2340, None, None).expect("render");
+        assert!(pixels_of(&header, AVATAR_COLORS[avatar_slot("Léa Rousseau")]) > 1000);
+    }
+
+    #[test]
+    fn the_views_hold_no_zero_or_one_repeater_and_declare_what_the_app_relies_on() {
+        // The conditionals are Visible flags now: the only Repeater left is the list itself.
+        assert_eq!(CONVERSATION.matches("<Repeater").count(), 1);
+        assert!(CONVERSATION.contains(r#"<Repeater Items="messages">"#));
+        assert_eq!(CONVERSATIONLIST.matches("<Repeater").count(), 1);
+        assert!(CONVERSATIONLIST.contains(r#"<Repeater Items="rows">"#));
+        // What the app finds by name: the composer, its cap, the list it scrolls and anchors, and the handlers.
+        assert!(CONVERSATION.contains(&format!(r#"x:Name="{COMPOSER}""#)));
+        assert!(CONVERSATION.contains(&format!(r#"MaxLength="{}""#, net::TEXT_MAX)));
+        assert!(CONVERSATION.contains(&format!(r#"<ScrollArea x:Name="{THREAD_SCROLL}" Dock="Fill" Anchor="End">"#)));
+        for handler in [r#"OnKeyDown="send_message""#, r#"OnClick="send_message""#, r#"OnClick="retry_send""#] {
+            assert!(CONVERSATION.contains(handler), "{handler}");
+        }
+    }
+
+    #[test]
+    fn enter_in_the_composer_raises_the_send_event_with_the_typed_text() {
+        use kubuno_mobile_render::{input_clear, input_key, register_input_fields, InputKey};
+        input_clear();
+        open_thread(Vec::new());
+        set_data(scope());
+        register_input_fields(&kubuno_mobile_render::view_hits(CONVERSATION, 1080, 2340, None, None));
+        input_focus(COMPOSER);
+        assert!(input_key(InputKey::Text("Bonjour à tous".into())).is_empty());
+        let events = input_key(InputKey::Enter);
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].handler.as_str(), events[0].text.as_deref(), events[0].key.as_deref()), ("send_message", Some("Bonjour à tous"), Some("Enter")));
+        // The engine closed the keyboard after the last field: the handler takes the focus back (see send_message).
+        assert!(kubuno_mobile_render::input_focused().is_none());
+        send_message();
+        assert_eq!(kubuno_mobile_render::input_focused().as_deref(), Some(COMPOSER), "the keyboard stays up");
+        input_clear();
     }
 
     /// Render the wired screens with sample data to PNG files, to look at the layout without a device:
