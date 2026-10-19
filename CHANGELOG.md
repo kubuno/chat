@@ -10,6 +10,15 @@ number at release time, and CI publishes that section as the GitHub Release note
 ## [Unreleased]
 
 ### Added
+- **Mobile app: read your conversations from your Kubuno server (read-only first pass).** The Rust mobile app's
+  conversation list and thread are now driven by the live Chat module instead of placeholder rows. It opens the shared
+  sign-in when no session is stored (and restores the session at the next launch), lists your conversations (archived
+  ones hidden, pinned first, then the most recent; avatar initials, preview of the last message led by "Vous" or the
+  speaker's name, time, unread highlight and badge), and opens a conversation to read its newest messages: bubbles
+  for incoming and outgoing messages, the sender's name in a group, date separators, attachments, polls and cards
+  worded as text, deleted messages, and a button to load the earlier messages. Times are shown in the phone's local
+  time. The "You" tab shows the signed-in account and signs out. Sending messages, new conversations, calls,
+  presence, marking a thread read and live updates are not in this pass: reload a thread by tapping its status line.
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed

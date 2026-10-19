@@ -9,7 +9,19 @@ publish              = false
 
 [dependencies]
 # The shared mobile renderer (core repository, core/mobile): lays out and paints the .kbview screens.
-kubuno-mobile-render = { workspace = true }
+kubuno-mobile-render  = { workspace = true }
+# The signed-in session (token owner + API client) and the shared sign-in screens (core, core/mobile/common).
+kubuno-mobile-account = { workspace = true }
+kubuno-mobile-signin  = { workspace = true }
+log                   = "0.4"
+# Parsing the Chat server's JSON (conversations, messages, the message envelope). Same versions as the account
+# crate's, already in the mobile lockfile, so no new dependency is pulled in.
+serde                 = { version = "1", features = ["derive"] }
+serde_json            = "1"
+
+# The device's UTC offset for the message times (this crate has no zone database): the OS knows it.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # The example writes the rendered screens as PNG files (same tiny-skia as the renderer, plus its PNG encoder).

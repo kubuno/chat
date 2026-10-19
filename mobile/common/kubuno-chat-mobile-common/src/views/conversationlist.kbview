@@ -3,6 +3,12 @@
   Chat · Conversation list - the Discussions tab (ConversationListScreen.kt + ChatTabs.kt): the action row, the
   big "Discussions" title, a search field, filter chips, the conversation rows (avatar + name + preview + time +
   unread badge) and the 5-destination bottom tab bar. Shared vocabulary, light theme, logical px (~390 wide).
+
+  Data (lib.rs publishes it): "status_line" (a loading / empty / error line, one item or none; a tap reloads) and
+  "rows", one item per conversation: title, preview, time, initials, count (the unread badge text), and the
+  zero-or-one lists the renderer has no conditional attribute for - av0..av7 (the avatar colour, one of the
+  renderer's eight Avatar colours), title_unread / title_read, time_unread / time_read and badge. A tap on a row
+  runs open_conversation with the row's index. The Camera, "+", search and filter chips are not wired yet.
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
        Layout="Dock" BackColor="#FFFFFF">
@@ -34,7 +40,7 @@
     <Separator/>
   </Stack>
 
-  <!-- Bottom tab bar -->
+  <!-- Bottom tab bar (Discussions active) -->
   <Stack Dock="Bottom" Gap="0">
     <Separator/>
     <Stack Direction="LeftToRight" CrossAlign="Center" Height="60" BackColor="#FFFFFF">
@@ -50,11 +56,11 @@
         <Icon Name="Users" Size="22" ForeColor="#5F6368"/>
         <Label Text="Communautés" Role="Caption" ForeColor="#5F6368"/>
       </Stack>
-      <Stack Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
+      <Stack x:Name="tab_chats" OnClick="show_list" Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
         <Icon Name="MessageCircle" Size="22" ForeColor="#2563EB"/>
         <Label Text="Discussions" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"/>
       </Stack>
-      <Stack Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
+      <Stack x:Name="tab_you" OnClick="open_you" Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
         <Icon Name="User" Size="22" ForeColor="#5F6368"/>
         <Label Text="Vous" Role="Caption" ForeColor="#5F6368"/>
       </Stack>
@@ -64,46 +70,51 @@
   <ScrollArea Dock="Fill">
     <Stack Gap="0" Padding="0, 0, 0, 8">
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Alice Nguyen" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="2">
-          <Label Text="Alice Nguyen" Role="Body" FontWeight="SemiBold" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="D'accord, on se voit demain à 9h devant…" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Stack>
-        <Stack CrossAlign="End" Gap="6">
-          <Label Text="09:42" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"/>
-          <Stack CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="20" Height="20">
-            <Label Text="3" Role="Caption" FontWeight="SemiBold" ForeColor="#FFFFFF"/>
+      <!-- Loading / empty / error line (a tap reloads the list) -->
+      <Repeater Items="status_line">
+        <Label x:Name="status" OnClick="refresh_list" Text="{Bind text}" Role="Body" ForeColor="#6B7280"
+               Overflow="Wrap" TextAlign="TopCenter" Padding="24, 16, 24, 8"/>
+      </Repeater>
+
+      <!-- One row per conversation -->
+      <Repeater Items="rows">
+        <Stack x:Name="conversation_row" OnClick="open_conversation" Direction="LeftToRight" CrossAlign="Center"
+               Gap="12" Padding="16, 10, 16, 10">
+
+          <!-- Avatar : a circle in one of the renderer's eight Avatar colours, with the initials -->
+          <Stack Width="50" Height="50">
+            <Repeater Items="av0"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#1A73E8"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av1"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#D93025"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av2"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#1E8E3E"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av3"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#9334E6"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av4"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#E8710A"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av5"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#12B5CB"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av6"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#D01884"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
+            <Repeater Items="av7"><Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="#F9AB00"><Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/></Stack></Repeater>
           </Stack>
-        </Stack>
-      </Stack>
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Équipe Design" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="2">
-          <Label Text="Équipe Design" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="Marc : j'ai poussé la nouvelle maquette" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Stack>
-        <Label Text="08:15" Role="Caption" ForeColor="#6B7280"/>
-      </Stack>
+          <!-- Name (semi-bold when unread) and the preview -->
+          <Stack Stack.Fill="true" Gap="2">
+            <Stack>
+              <Repeater Items="title_unread"><Label Text="{Bind title}" Role="Body" FontWeight="SemiBold" ForeColor="#111827" Overflow="Ellipsis"/></Repeater>
+              <Repeater Items="title_read"><Label Text="{Bind title}" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/></Repeater>
+            </Stack>
+            <Label Text="{Bind preview}" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
+          </Stack>
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Léa Rousseau" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="2">
-          <Label Text="Léa Rousseau" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="Merci beaucoup ! 🙏" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Stack>
-        <Label Text="hier" Role="Caption" ForeColor="#6B7280"/>
-      </Stack>
+          <!-- Time (blue when unread) and the unread badge -->
+          <Stack CrossAlign="End">
+            <Repeater Items="time_unread"><Label Text="{Bind time}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"/></Repeater>
+            <Repeater Items="time_read"><Label Text="{Bind time}" Role="Caption" ForeColor="#6B7280"/></Repeater>
+            <Repeater Items="badge">
+              <Stack CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Height="20" Padding="6, 0, 6, 0" Margin="0, 6, 0, 0">
+                <Label Text="{Bind count}" Role="Caption" FontWeight="SemiBold" ForeColor="#FFFFFF"/>
+              </Stack>
+            </Repeater>
+          </Stack>
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Thomas Petit" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="2">
-          <Label Text="Thomas Petit" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="Vous : parfait, je m'en occupe" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
         </Stack>
-        <Label Text="lun." Role="Caption" ForeColor="#6B7280"/>
-      </Stack>
+      </Repeater>
 
     </Stack>
   </ScrollArea>

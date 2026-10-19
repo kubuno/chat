@@ -3,6 +3,10 @@
   Chat · You - the profile tab (YouScreen.kt): the "Vous" title, a profile header (accent cover band + avatar +
   name + handle) and the settings cards, with the bottom tab bar (Vous active). The cover gradient is shown as
   a solid accent band and the avatar sits below it. Light theme, logical px (~390 wide).
+
+  Data (lib.rs publishes it): account_name, account_initials, account_handle ("@user · server") and account_email
+  fill the header and the Compte row; "Se déconnecter" runs sign_out. The Discussions tab runs show_list. The other
+  cards are not wired yet.
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
        Layout="Dock" BackColor="#F0F2F5">
@@ -23,7 +27,7 @@
         <Icon Name="Users" Size="22" ForeColor="#5F6368"/>
         <Label Text="Communautés" Role="Caption" ForeColor="#5F6368"/>
       </Stack>
-      <Stack Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
+      <Stack x:Name="tab_chats" OnClick="show_list" Stack.Fill="true" CrossAlign="Center" Gap="2" Padding="4, 6, 4, 6">
         <Icon Name="MessageCircle" Size="22" ForeColor="#5F6368"/>
         <Label Text="Discussions" Role="Caption" ForeColor="#5F6368"/>
       </Stack>
@@ -43,10 +47,12 @@
       <Stack Height="72" BackColor="#2563EB"/>
       <Stack CrossAlign="Center" Gap="2" Padding="0, 0, 0, 10" BackColor="#F0F2F5">
         <Stack Padding="0, 0, 0, 8">
-          <Avatar DisplayName="Camille Martin" AvatarSize="88" Tint="Accent"/>
+          <Stack CrossAlign="Center" Justify="Center" Width="88" Height="88" CornerRadius="9999" BackColor="#1A73E8">
+            <Label Text="{Bind account_initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/>
+          </Stack>
         </Stack>
-        <Label Text="Camille Martin" Role="Title" FontWeight="Bold" ForeColor="#111827"/>
-        <Label Text="@camille · chat.kubuno.com" Role="Meta" ForeColor="#6B7280"/>
+        <Label Text="{Bind account_name}" Role="Title" FontWeight="Bold" ForeColor="#111827"/>
+        <Label Text="{Bind account_handle}" Role="Meta" ForeColor="#6B7280"/>
       </Stack>
 
       <!-- Card 1 -->
@@ -54,7 +60,7 @@
         <Stack Direction="LeftToRight" CrossAlign="Center" Gap="20" Padding="16, 14, 16, 14">
           <Icon Name="User" Size="24" ForeColor="#6B7280"/>
           <Label Stack.Fill="true" Text="Compte" Role="Body" ForeColor="#111827"/>
-          <Label Text="camille@kubuno.com" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
+          <Label Text="{Bind account_email}" Role="Meta" ForeColor="#6B7280" Overflow="Ellipsis"/>
           <Icon Name="ChevronRight" Size="20" ForeColor="#9AA0A6"/>
         </Stack>
         <Separator/>
@@ -94,6 +100,14 @@
           <Icon Name="CircleHelp" Size="24" ForeColor="#6B7280"/>
           <Label Stack.Fill="true" Text="Aide et à propos" Role="Body" ForeColor="#111827"/>
           <Icon Name="ChevronRight" Size="20" ForeColor="#9AA0A6"/>
+        </Stack>
+      </Stack>
+
+      <!-- Card 4 : sign out -->
+      <Stack BackColor="#FFFFFF" CornerRadius="14" Margin="16, 12, 16, 0" CrossAlign="Stretch">
+        <Stack x:Name="sign_out" OnClick="sign_out" Direction="LeftToRight" CrossAlign="Center" Gap="20" Padding="16, 14, 16, 14">
+          <Icon Name="LogOut" Size="24" ForeColor="#D93025"/>
+          <Label Stack.Fill="true" Text="Se déconnecter" Role="Body" ForeColor="#D93025"/>
         </Stack>
       </Stack>
 
