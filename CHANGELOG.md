@@ -62,6 +62,8 @@ number at release time, and CI publishes that section as the GitHub Release note
   Makefile and the Visual Studio solution follow.
 - **Kubuno Chat for Windows takes the Kubuno Desktop framework from the core repository**: the framework and common crates now come from `git = "https://github.com/kubuno/core"`, tag `desktop-v0.1.1-alpha` (Kubuno Desktop moved into the core repository, under `desktop/`; the former `kubuno/desktop` repository is retired). Nothing changes in the app.
 
+- **Desktop: emoji in colour.** Desktop app built on kubuno-desktop 0.1.8-alpha: emoji are drawn in colour.
+
 ### Added
 
 - **The Windows desktop app joins this repository**: Kubuno Chat for Windows (`kubuno-chat.exe`) moved here from
