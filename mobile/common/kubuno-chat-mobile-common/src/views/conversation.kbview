@@ -41,6 +41,7 @@
       <IconButton Icon="Phone" Diameter="40" IconSize="20" IconColor="#5F6368"/>
       <IconButton Icon="MoreVertical" Diameter="40" IconSize="20" IconColor="#5F6368"/>
     </Stack>
+    <Label Visible="{Bind live_banner}" Text="Mises à jour en direct interrompues. Reconnexion…" Role="Caption" ForeColor="#92400E" BackColor="#FEF3C7" TextAlign="TopCenter" Padding="8, 6, 8, 6"/>
     <Separator/>
   </Stack>
 

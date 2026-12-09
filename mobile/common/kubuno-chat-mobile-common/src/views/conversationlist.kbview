@@ -37,6 +37,7 @@
       <Label Text="Favoris" Role="Caption" ForeColor="#5F6368" BackColor="#F1F3F4" CornerRadius="9999" Padding="14, 7, 14, 7"/>
       <Label Text="Groupes" Role="Caption" ForeColor="#5F6368" BackColor="#F1F3F4" CornerRadius="9999" Padding="14, 7, 14, 7"/>
     </Stack>
+    <Label Visible="{Bind live_banner}" Text="Mises à jour en direct interrompues. Reconnexion…" Role="Caption" ForeColor="#92400E" BackColor="#FEF3C7" TextAlign="TopCenter" Padding="8, 6, 8, 6"/>
     <Separator/>
   </Stack>
 

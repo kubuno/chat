@@ -20,11 +20,17 @@ serde                 = { version = "1", features = ["derive"] }
 serde_json            = "1"
 # The nonce of a sent message (a random UUID). Same version and feature as the account crate's.
 uuid                  = { version = "1", features = ["v4"] }
+# The live updates: the Chat module's websocket (rustls, like the HTTP client, so nothing needs OpenSSL on a phone).
+tokio-tungstenite     = { version = "0.26", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util          = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio                 = { version = "1", features = ["time", "macros"] }
 
 # The device's UTC offset for the message times (this crate has no zone database): the OS knows it.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+# A websocket server for the live-connection test.
+tungstenite = "0.26"
 # The example writes the rendered screens as PNG files (same tiny-skia as the renderer, plus its PNG encoder).
 tiny-skia = { workspace = true, features = ["png-format"] }

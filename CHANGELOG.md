@@ -13,6 +13,12 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: live updates.** The app now keeps the Chat module's realtime socket open: new messages appear in the
+  open thread and move the list row (with its unread badge) as they arrive, edits, deletions and reactions change the
+  bubble in place, "écrit…" shows in the header while the other person types, a conversation read on another device
+  clears its badge here, and conversations created elsewhere show up. A message that lands in the thread on screen is
+  read at once. When the connection drops a banner says so; it reconnects by itself (capped backoff) and fetches again
+  what was missed.
 - **Mobile app: start conversations.** The "+" of the Discussions tab opens the new-discussion screen: search the
   people directory of your unit (or scroll it), tap a person to open the direct conversation with them (an existing
   one is reused, never duplicated), or tap "Nouveau groupe", pick several people, name the group and create it. The new

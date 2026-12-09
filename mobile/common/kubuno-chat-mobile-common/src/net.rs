@@ -111,6 +111,8 @@ pub struct Reaction {
 pub struct Message {
     pub id: String,
     pub conversation_id: String,
+    /// The idempotency key the sender gave it.
+    pub nonce: String,
     pub sender_id: String,
     pub created_ms: i64,
     pub deleted: bool,
@@ -209,7 +211,6 @@ impl Message {
     }
 
     /// Record that `user` took their `emoji` reaction back.
-    #[allow(dead_code)] // used by the live updates
     pub fn remove_reaction(&mut self, emoji: &str, user: &str) {
         for r in &mut self.reactions {
             if r.emoji == emoji {
@@ -424,6 +425,8 @@ struct RawMessage {
     #[serde(default)]
     conversation_id: String,
     #[serde(default)]
+    nonce: String,
+    #[serde(default)]
     reply_to_id: Option<String>,
     #[serde(default)]
     edited_at: Option<String>,
@@ -490,6 +493,7 @@ impl From<RawMessage> for Message {
             edited: r.edited_at.is_some() && !deleted,
             reply_to: r.reply_to_id,
             conversation_id: r.conversation_id,
+            nonce: r.nonce,
             id: r.id,
             sender_id: r.sender_id,
             reactions: Vec::new(),
@@ -508,6 +512,11 @@ fn page_of(resp: MessagesResponse) -> MessagePage {
         }
     }
     MessagePage { messages, full }
+}
+
+/// A message as the module sends it inside an event (`{ "message": … }`).
+pub fn message_from_json(value: &Value) -> Option<Message> {
+    serde_json::from_value::<RawMessage>(value.clone()).ok().map(Message::from)
 }
 
 // ── Calls ─────────────────────────────────────────────────────────────────────────────────────────────────────────

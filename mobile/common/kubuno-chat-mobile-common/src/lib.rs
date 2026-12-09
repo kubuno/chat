@@ -20,6 +20,7 @@
 #![allow(clippy::missing_const_for_thread_local)]
 
 mod clock;
+mod live;
 mod net;
 mod newchat;
 #[cfg(test)]
@@ -168,6 +169,15 @@ struct State {
 
     /// The new-discussion screen.
     newchat: newchat::NewChat,
+
+    /// The live socket is connected right now.
+    live_up: bool,
+    /// The live socket has been connected at least once this session (a drop after that shows the banner).
+    live_seen: bool,
+    /// What the module last said of each person's presence (`online`, `away`, `dnd`, `offline`), by user id.
+    presence: BTreeMap<String, String>,
+    /// Who is typing, as `(conversation, user)`.
+    typing: Vec<(String, String)>,
 }
 
 /// A message the user sent that the module has not confirmed yet (`failed` false: it is on its way) or refused
@@ -208,6 +218,10 @@ impl State {
             members: BTreeMap::new(),
             outbox: Vec::new(),
             newchat: newchat::NewChat::new(),
+            live_up: false,
+            live_seen: false,
+            presence: BTreeMap::new(),
+            typing: Vec::new(),
         }
     }
 
@@ -359,6 +373,11 @@ fn row_scopes(s: &State, now_ms: i64, off: OffsetFn) -> Vec<Scope> {
 /// The subtitle of a group's header: its members' names once known, else how many there are. Nothing for a direct
 /// conversation (presence is not ported yet).
 fn thread_subtitle(s: &State, t: &Thread) -> String {
+    // Someone typing says so before anything else.
+    let typists: Vec<&str> = s.typing.iter().filter(|(c, _)| c == &t.id).map(|(_, u)| s.member_name(&t.id, u).unwrap_or("Quelqu'un")).collect();
+    if let Some(first) = typists.first() {
+        return if t.is_group { format!("{first} écrit…") } else { "écrit…".to_string() };
+    }
     if !t.is_group {
         return String::new();
     }
@@ -443,6 +462,8 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
         _ => s.account_server.clone(),
     };
     let mut scope = Scope::new()
+        // Live updates dropped: a banner says so until the socket is back.
+        .set("live_banner", flag(s.live_seen && !s.live_up))
         // The list.
         .set("list_has_status", flag(!s.list_status.is_empty()))
         .set("list_status", s.list_status.clone())
@@ -924,6 +945,28 @@ fn acknowledge(conv_id: &str, newest: Option<&str>) {
     });
 }
 
+/// A message arrived in the thread on screen: it is read as it lands (the module is told, with no badge to clear).
+fn mark_read_quietly(conv_id: &str, message_id: &str) {
+    let Some(api) = api() else { return };
+    let (conv_id, message_id) = (conv_id.to_string(), message_id.to_string());
+    spawn(async move {
+        if let Err(e) = net::mark_read(&api, &conv_id, &message_id).await {
+            log::warn!("KUBUNO: mark read failed: {e}");
+        }
+    });
+}
+
+/// Fetch the open thread again without blanking it (after the live connection came back): what was missed is merged in.
+fn refresh_thread_quietly() {
+    let Some((id, gen)) = STATE.with(|s| {
+        let s = s.borrow();
+        s.thread.as_ref().map(|t| (t.id.clone(), s.thread_gen))
+    }) else {
+        return;
+    };
+    fetch_thread(id, gen);
+}
+
 fn finish_acknowledge(conv_id: String, before: (i64, bool), result: Result<(), ApiError>) {
     match result {
         Ok(()) => {}
@@ -946,6 +989,7 @@ fn finish_acknowledge(conv_id: String, before: (i64, bool), result: Result<(), A
 /// Show the shared sign-in screens; the session comes back to [`signed_in`]. Whatever the previous account had on
 /// screen is dropped.
 fn begin_sign_in() {
+    live::stop();
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.session = None;
@@ -959,6 +1003,10 @@ fn begin_sign_in() {
         s.members.clear();
         s.outbox.clear();
         s.newchat = newchat::NewChat::default();
+        s.live_up = false;
+        s.live_seen = false;
+        s.presence.clear();
+        s.typing.clear();
     });
     reset_composer();
     kubuno_mobile_signin::start("Kubuno Chat", signed_in);
@@ -979,6 +1027,9 @@ fn signed_in(session: Session) {
         s.conversations.clear();
         s.thread = None;
     });
+    if let Some(session) = STATE.with(|s| s.borrow().session.clone()) {
+        live::start(session);
+    }
     load_list();
     refresh_profile();
 }
