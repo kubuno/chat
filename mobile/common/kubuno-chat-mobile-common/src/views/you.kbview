@@ -5,7 +5,7 @@
   a solid accent band and the avatar sits below it. Light theme, logical px (~390 wide).
 
   Data (lib.rs publishes it): account_name, account_initials, account_handle ("@user · server") and account_email
-  fill the header and the Compte row; "Se déconnecter" runs sign_out. The Discussions tab runs show_list. The other
+  fill the header and the Compte row; "Se déconnecter" runs sign_out; the "statuses" list (name, bg, fg) are the presence chips (set_status). The Discussions tab runs show_list. The other
   cards are not wired yet.
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
@@ -53,6 +53,16 @@
         </Stack>
         <Label Text="{Bind account_name}" Role="Title" FontWeight="Bold" ForeColor="#111827"/>
         <Label Text="{Bind account_handle}" Role="Meta" ForeColor="#6B7280"/>
+      </Stack>
+
+      <!-- Status: the presence others see (Statut) -->
+      <Stack BackColor="#FFFFFF" CornerRadius="14" Margin="16, 8, 16, 0" CrossAlign="Stretch" Padding="16, 14, 16, 14" Gap="10">
+        <Label Text="Statut" Role="Body" FontWeight="SemiBold" ForeColor="#111827"/>
+        <Stack Direction="LeftToRight" Gap="8">
+          <Repeater Items="statuses">
+            <Label x:Name="set_status" OnClick="set_status" Stack.Fill="true" Text="{Bind name}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind fg}" BackColor="{Bind bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="4, 9, 4, 9" Overflow="Ellipsis"/>
+          </Repeater>
+        </Stack>
       </Stack>
 
       <!-- Card 1 -->

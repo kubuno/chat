@@ -26,6 +26,7 @@ mod media;
 pub use media::{send_attachment, Attachment};
 mod net;
 mod newchat;
+mod presence;
 #[cfg(test)]
 mod testing;
 
@@ -135,6 +136,8 @@ struct Thread {
     confirm_delete: bool,
     /// A refused change (reaction, edit, deletion), shown above the composer until the next action.
     notice: String,
+    /// The other person of a direct conversation (their status shows in the header).
+    peer: Option<String>,
 }
 
 impl Thread {
@@ -153,6 +156,7 @@ impl Thread {
             compose: actions::Compose::New,
             confirm_delete: false,
             notice: String::new(),
+            peer: None,
         }
     }
 }
@@ -197,6 +201,8 @@ struct State {
     /// The photo on the viewer screen.
     viewer: Option<media::Viewer>,
 
+    /// One's own status (`online`, `away`, `dnd`).
+    my_status: String,
     /// The live socket is connected right now.
     live_up: bool,
     /// The live socket has been connected at least once this session (a drop after that shows the banner).
@@ -249,6 +255,7 @@ impl State {
             newchat: newchat::NewChat::new(),
             media: BTreeMap::new(),
             viewer: None,
+            my_status: String::new(),
             live_up: false,
             live_seen: false,
             presence: BTreeMap::new(),
@@ -387,6 +394,7 @@ fn row_scopes(s: &State, now_ms: i64, off: OffsetFn) -> Vec<Scope> {
         .map(|c| {
             let unread = c.unread();
             let time = clock::row_stamp(c.activity_ms, now_ms, off);
+            let dot = c.peer_id.as_ref().and_then(|p| s.presence.get(p)).and_then(|st| presence::dot_color(st));
             Scope::new()
                 .set("title", c.title.clone())
                 .set("preview", preview_line(s, c))
@@ -397,6 +405,8 @@ fn row_scopes(s: &State, now_ms: i64, off: OffsetFn) -> Vec<Scope> {
                 .set("unread", flag(unread))
                 .set("read", flag(!unread))
                 .set("has_badge", flag(c.unread_count > 0))
+                .set("has_dot", flag(dot.is_some()))
+                .set("dot_color", dot.unwrap_or("#FFFFFF"))
         })
         .collect()
 }
@@ -410,7 +420,10 @@ fn thread_subtitle(s: &State, t: &Thread) -> String {
         return if t.is_group { format!("{first} écrit…") } else { "écrit…".to_string() };
     }
     if !t.is_group {
-        return String::new();
+        return match t.peer.as_ref().and_then(|p| s.presence.get(p)) {
+            Some(status) => presence::label(status).to_string(),
+            None => String::new(),
+        };
     }
     match s.members.get(&t.id) {
         Some(members) if !members.is_empty() => {
@@ -512,6 +525,7 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
         .set("account_email", s.account_email.clone());
 
     scope = newchat::add_scope(scope, s);
+    scope = presence::add_scope(scope, s);
     if let Some(v) = &s.viewer {
         scope = media::add_viewer_scope(scope, v);
     }
@@ -587,6 +601,7 @@ fn on_event(ev: &TapEvent) {
         "refresh_list" => load_list(),
         "show_list" => show_list(),
         "open_you" => open_you(),
+        "set_status" => presence::set_status(ev.item),
         "open_newchat" => newchat::open(),
         "newchat_back" => newchat::back(),
         "newchat_group" => newchat::start_group(),
@@ -636,6 +651,7 @@ fn finish_list(gen: u64, result: Result<Vec<Conversation>, ApiError>) {
             STATE.with(|s| s.borrow_mut().list_status = "Impossible de charger les discussions. Touchez pour réessayer.".into());
         }
     }
+    presence::fetch_list_peers();
     publish();
 }
 
@@ -667,12 +683,17 @@ fn open_conversation(item: Option<usize>) {
         STATE.with(|s| item.and_then(|i| visible(&s.borrow().conversations).get(i).map(|c| (*c).clone())));
     let Some(conv) = conv else { return };
     log::info!("KUBUNO: conversation opened: {}", conv.title);
-    open_thread(Thread::new(conv.id, conv.title, conv.is_group, conv.member_count));
+    let mut thread = Thread::new(conv.id, conv.title, conv.is_group, conv.member_count);
+    thread.peer = conv.peer_id;
+    open_thread(thread);
 }
 
 /// Show `thread` and fetch its members and its newest page of messages.
 fn open_thread(thread: Thread) {
     let id = thread.id.clone();
+    if let Some(peer) = thread.peer.clone() {
+        presence::fetch(&peer);
+    }
     let gen = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.thread_gen = s.thread_gen.wrapping_add(1);
@@ -1109,6 +1130,7 @@ fn signed_in(session: Session) {
     }
     load_list();
     refresh_profile();
+    presence::fetch(&STATE.with(|s| s.borrow().me.clone()));
 }
 
 /// Fetch the user's profile through the session (`GET /api/v1/me`, refreshing the access token when needed): it keeps
@@ -1201,6 +1223,7 @@ mod tests {
     fn conv(id: &str, title: &str, activity: &str) -> Conversation {
         Conversation {
             id: id.into(),
+            peer_id: None,
             title: title.into(),
             is_group: false,
             member_count: 2,

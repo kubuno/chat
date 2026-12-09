@@ -317,6 +317,7 @@ mod tests {
     fn conv(id: &str) -> Conversation {
         Conversation {
             id: id.into(),
+            peer_id: None,
             title: "Alice".into(),
             is_group: false,
             member_count: 2,

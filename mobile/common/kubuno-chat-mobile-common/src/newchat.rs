@@ -222,7 +222,7 @@ fn create_direct(person: Person) {
     publish();
     spawn(async move {
         let result = net::create_direct(&api, &person.id).await;
-        post_ui(move || finish_created(person.name, false, 2, result));
+        post_ui(move || finish_created(person.name, false, 2, Some(person.id), result));
     });
 }
 
@@ -243,19 +243,21 @@ pub(crate) fn create_group() {
     spawn(async move {
         let result = net::create_group(&api, &name, &ids).await;
         let members = i64::try_from(ids.len()).unwrap_or(0) + 1;
-        post_ui(move || finish_created(name, true, members, result));
+        post_ui(move || finish_created(name, true, members, None, result));
     });
 }
 
 /// The module created (or found) the conversation: open it, and reload the list so it shows there.
-pub(crate) fn finish_created(title: String, is_group: bool, member_count: i64, result: Result<String, ApiError>) {
+pub(crate) fn finish_created(title: String, is_group: bool, member_count: i64, peer: Option<String>, result: Result<String, ApiError>) {
     match result {
         Ok(id) => {
             log::info!("KUBUNO: conversation ready: {id}");
             STATE.with(|s| s.borrow_mut().newchat = NewChat::default());
             input_set_value(SEARCH, "");
             input_set_value(GROUP_NAME, "");
-            crate::open_thread(Thread::new(id, title, is_group, member_count));
+            let mut thread = Thread::new(id, title, is_group, member_count);
+            thread.peer = peer;
+            crate::open_thread(thread);
             crate::load_list();
         }
         Err(e) if session_expired(&e) => begin_sign_in(),
@@ -351,7 +353,7 @@ mod tests {
     fn a_created_conversation_opens_on_its_thread() {
         let _ui = testing::ui_lock();
         signed_in_on_new_chat(Vec::new());
-        finish_created("Alice Nguyen".into(), false, 2, Ok("c1".into()));
+        finish_created("Alice Nguyen".into(), false, 2, None, Ok("c1".into()));
         assert_eq!(crate::screen(), Screen::Conversation);
         let (id, title) = STATE.with(|s| {
             let s = s.borrow();
@@ -366,7 +368,7 @@ mod tests {
         let _ui = testing::ui_lock();
         signed_in_on_new_chat(vec![person("u2", "Alice Nguyen")]);
         STATE.with(|s| s.borrow_mut().newchat.creating = true);
-        finish_created("x".into(), false, 2, Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
+        finish_created("x".into(), false, 2, None, Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
         assert_eq!(crate::screen(), Screen::NewChat);
         assert!(!STATE.with(|s| s.borrow().newchat.creating));
         assert!(STATE.with(|s| s.borrow().newchat.status.clone()).starts_with("Impossible de créer"));

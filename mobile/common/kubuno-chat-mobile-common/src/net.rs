@@ -46,9 +46,11 @@ pub struct LastMessage {
 }
 
 /// One row of the conversation list.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Conversation {
     pub id: String,
+    /// The other person of a direct conversation.
+    pub peer_id: Option<String>,
     pub title: String,
     /// A group or a channel (anything but a direct conversation).
     pub is_group: bool,
@@ -380,6 +382,8 @@ struct RawConversation {
 #[derive(Deserialize)]
 struct RawOtherUser {
     #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
     display_name: Option<String>,
     username: String,
 }
@@ -475,9 +479,11 @@ impl From<RawSummary> for Conversation {
             .and_then(|l| parse_rfc3339_ms(&l.created_at))
             .or_else(|| parse_rfc3339_ms(&r.conversation.updated_at))
             .unwrap_or(0);
+        let peer_id = r.other_user.as_ref().and_then(|o| o.id.clone());
         Conversation {
             title: title_of(r.conversation.name.clone(), r.other_user.as_ref()),
             id: r.conversation.id,
+            peer_id,
             is_group: r.conversation.conv_type != "direct",
             member_count: r.member_count,
             unread_count: r.unread_count,
@@ -849,6 +855,23 @@ pub async fn send_media(api: &ApiClient, id: &str, media: &Media, caption: &str,
     Ok(Message::from(parsed.message))
 }
 
+// ── Presence ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The presence endpoints (`GET /presence/{user}`, `PATCH /presence`).
+const PRESENCE: &str = "/api/v1/chat/presence";
+
+/// The status of `user_id` right now (`online`, `away`, `dnd` or `offline`).
+pub async fn get_presence(api: &ApiClient, user_id: &str) -> Result<String, ApiError> {
+    let value = api.send(ApiRequest::get(format!("{PRESENCE}/{user_id}"))).await?.json_value();
+    Ok(value.pointer("/presence/status").and_then(Value::as_str).unwrap_or("offline").to_string())
+}
+
+/// Choose one's own status (`online`, `away` or `dnd`).
+pub async fn set_presence(api: &ApiClient, status: &str) -> Result<(), ApiError> {
+    api.send(ApiRequest::patch(PRESENCE).json(json!({ "status": status }))).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,6 +998,7 @@ mod tests {
         assert_eq!(rows.len(), 3);
 
         let alice = &rows[0];
+        assert_eq!(alice.peer_id.as_deref(), Some("u2"), "a direct row knows its other person");
         assert_eq!((alice.id.as_str(), alice.title.as_str()), ("c1", "Alice Nguyen"), "a direct row is titled by the other party");
         assert!(!alice.is_group && alice.unread() && !alice.is_pinned);
         assert_eq!((alice.unread_count, alice.member_count), (3, 2));

@@ -13,6 +13,9 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: presence.** A direct conversation shows the other person's status under their name (En ligne,
+  Absent, Ne pas déranger, Hors ligne) and the list marks the people who are online, away or in do-not-disturb with a
+  coloured dot; both follow the live updates. The "Vous" tab sets your own status.
 - **Mobile app: photos in conversations.** Photos sent in a conversation (JPEG and PNG) are downloaded, opened with the
   key carried by the message and shown in the bubble; a tap opens the photo full screen. Documents, videos, voice
   messages and photos in other formats show as a labelled line with their size. The sending side (seal, upload,
