@@ -98,14 +98,28 @@ pub struct Media {
     pub voice: bool,
 }
 
-/// One message of a thread.
+/// One emoji reaction on a message, with who left it.
 #[derive(Clone, Debug, PartialEq)]
+pub struct Reaction {
+    pub emoji: String,
+    /// The user ids, in the order the module sent them.
+    pub users: Vec<String>,
+}
+
+/// One message of a thread.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Message {
     pub id: String,
+    pub conversation_id: String,
     pub sender_id: String,
     pub created_ms: i64,
     pub deleted: bool,
+    /// Edited after it was sent.
+    pub edited: bool,
+    /// The message this one answers.
+    pub reply_to: Option<String>,
     pub content: Content,
+    pub reactions: Vec<Reaction>,
 }
 
 /// A page of a thread: its messages oldest first, and whether older ones may exist.
@@ -185,6 +199,26 @@ impl Content {
 }
 
 impl Message {
+    /// Record that `user` reacted with `emoji` (a user counts once per emoji).
+    pub fn add_reaction(&mut self, emoji: &str, user: &str) {
+        match self.reactions.iter_mut().find(|r| r.emoji == emoji) {
+            Some(r) if r.users.iter().any(|u| u == user) => {}
+            Some(r) => r.users.push(user.to_string()),
+            None => self.reactions.push(Reaction { emoji: emoji.to_string(), users: vec![user.to_string()] }),
+        }
+    }
+
+    /// Record that `user` took their `emoji` reaction back.
+    #[allow(dead_code)] // used by the live updates
+    pub fn remove_reaction(&mut self, emoji: &str, user: &str) {
+        for r in &mut self.reactions {
+            if r.emoji == emoji {
+                r.users.retain(|u| u != user);
+            }
+        }
+        self.reactions.retain(|r| !r.users.is_empty());
+    }
+
     /// What the bubble shows.
     pub fn body(&self) -> String {
         if self.deleted {
@@ -365,6 +399,16 @@ struct RawMember {
 struct MessagesResponse {
     #[serde(default)]
     messages: Vec<RawMessage>,
+    #[serde(default)]
+    reactions: Vec<RawReaction>,
+}
+
+/// One reaction row of a page (`{ message_id, user_id, emoji }`).
+#[derive(Deserialize)]
+struct RawReaction {
+    message_id: String,
+    user_id: String,
+    emoji: String,
 }
 
 #[derive(Deserialize)]
@@ -377,6 +421,12 @@ struct RawMessage {
     message_type: String,
     #[serde(default)]
     deleted_at: Option<String>,
+    #[serde(default)]
+    conversation_id: String,
+    #[serde(default)]
+    reply_to_id: Option<String>,
+    #[serde(default)]
+    edited_at: Option<String>,
     created_at: String,
 }
 
@@ -437,8 +487,12 @@ impl From<RawMessage> for Message {
             created_ms: parse_rfc3339_ms(&r.created_at).unwrap_or(0),
             content: if deleted { Content::default() } else { decode_envelope(&r.encrypted_data) },
             deleted,
+            edited: r.edited_at.is_some() && !deleted,
+            reply_to: r.reply_to_id,
+            conversation_id: r.conversation_id,
             id: r.id,
             sender_id: r.sender_id,
+            reactions: Vec::new(),
         }
     }
 }
@@ -448,6 +502,11 @@ fn page_of(resp: MessagesResponse) -> MessagePage {
     let full = resp.messages.len() >= PAGE_SIZE;
     let mut messages: Vec<Message> = resp.messages.into_iter().map(Message::from).collect();
     messages.reverse();
+    for r in resp.reactions {
+        if let Some(m) = messages.iter_mut().find(|m| m.id == r.message_id) {
+            m.add_reaction(&r.emoji, &r.user_id);
+        }
+    }
     MessagePage { messages, full }
 }
 
@@ -518,6 +577,95 @@ fn clear_unread_mark_request(id: &str) -> ApiRequest {
 pub async fn clear_unread_mark(api: &ApiClient, id: &str) -> Result<(), ApiError> {
     api.send(clear_unread_mark_request(id)).await?;
     Ok(())
+}
+
+// ── New conversations ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The core's people directory (`GET /api/v1/users/search`): the same one the web client's "new chat" searches.
+const USER_SEARCH: &str = "/api/v1/users/search";
+
+/// How many people one directory request asks for (the empty query lists the unit's directory).
+pub const PEOPLE_LIMIT: usize = 50;
+
+/// The longest group name accepted (characters), as the module's own limit.
+pub const GROUP_NAME_MAX: usize = 100;
+
+/// Someone the user can start a conversation with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    pub id: String,
+    /// The display name, else the username.
+    pub name: String,
+    pub username: String,
+}
+
+#[derive(Deserialize)]
+struct UsersResponse {
+    #[serde(default)]
+    users: Vec<RawPerson>,
+}
+
+#[derive(Deserialize)]
+struct RawPerson {
+    id: String,
+    username: String,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+impl From<RawPerson> for Person {
+    fn from(r: RawPerson) -> Self {
+        Person { name: non_blank(r.display_name).unwrap_or_else(|| r.username.clone()), id: r.id, username: r.username }
+    }
+}
+
+/// `{ "conversation": <row> }` from `POST /conversations`.
+#[derive(Deserialize)]
+struct CreatedResponse {
+    conversation: RawCreated,
+}
+
+#[derive(Deserialize)]
+struct RawCreated {
+    id: String,
+}
+
+/// The request that searches the directory for `query` (empty: the directory itself), narrowed to the user's unit like
+/// the web client does, so a name never turns up someone the user could not otherwise see.
+fn search_users_request(query: &str) -> ApiRequest {
+    ApiRequest::get(USER_SEARCH).query("q", query.trim()).query("limit", PEOPLE_LIMIT).query("scope", "unit")
+}
+
+/// Search the people directory (`GET /api/v1/users/search`).
+pub async fn search_users(api: &ApiClient, query: &str) -> Result<Vec<Person>, ApiError> {
+    let parsed: UsersResponse = api.send(search_users_request(query)).await?.json()?;
+    Ok(parsed.users.into_iter().map(Person::from).collect())
+}
+
+/// The JSON body of a direct-conversation creation: the module returns the existing conversation of the pair when
+/// there is one, so asking twice never makes two.
+fn create_direct_body(target_user: &str) -> Value {
+    json!({ "conv_type": "direct", "target_user": target_user })
+}
+
+/// The JSON body of a group creation: the name (trimmed, cut to [`GROUP_NAME_MAX`]) and the other members.
+fn create_group_body(name: &str, member_ids: &[String]) -> Value {
+    let name: String = name.trim().chars().take(GROUP_NAME_MAX).collect();
+    json!({ "conv_type": "group", "name": name, "member_ids": member_ids })
+}
+
+/// Create (or find) the direct conversation with `target_user` (`POST /conversations`) and return its id.
+pub async fn create_direct(api: &ApiClient, target_user: &str) -> Result<String, ApiError> {
+    let req = ApiRequest::post(CONVERSATIONS).json(create_direct_body(target_user));
+    let parsed: CreatedResponse = api.send(req).await?.json()?;
+    Ok(parsed.conversation.id)
+}
+
+/// Create a group of `member_ids` (the creator is added by the module) named `name` and return its id.
+pub async fn create_group(api: &ApiClient, name: &str, member_ids: &[String]) -> Result<String, ApiError> {
+    let req = ApiRequest::post(CONVERSATIONS).json(create_group_body(name, member_ids));
+    let parsed: CreatedResponse = api.send(req).await?.json()?;
+    Ok(parsed.conversation.id)
 }
 
 #[cfg(test)]
@@ -828,5 +976,62 @@ mod tests {
         let page = page_of(serde_json::from_str(json).expect("json"));
         assert!(page.messages.iter().all(|m| m.deleted && m.body() == DELETED_TEXT));
         assert!(page.messages.iter().all(|m| m.content == Content::default()), "the original text is not kept");
+    }
+
+    // ── New conversations ─────────────────────────────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn people_are_named_by_display_name_then_username() {
+        let json = r#"{ "users": [ { "id": "u1", "username": "alice", "display_name": "Alice Nguyen", "avatar_url": null },
+                                   { "id": "u2", "username": "marc", "display_name": " " }, { "id": "u3", "username": "zoe" } ] }"#;
+        let people: Vec<Person> = serde_json::from_str::<UsersResponse>(json).expect("json").users.into_iter().map(Person::from).collect();
+        assert_eq!(people.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Alice Nguyen", "marc", "zoe"]);
+        assert_eq!(people[0].username, "alice");
+    }
+
+    #[test]
+    fn the_directory_search_is_narrowed_to_the_unit() {
+        let req = search_users_request("  ali ");
+        assert_eq!(req.method, kubuno_mobile_account::Method::GET);
+        assert_eq!(req.path, "/api/v1/users/search");
+        assert!(req.authenticated);
+        let query: Vec<(&str, &str)> = req.query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(query, [("q", "ali"), ("limit", "50"), ("scope", "unit")]);
+    }
+
+    #[test]
+    fn a_creation_body_carries_what_the_module_reads() {
+        assert_eq!(create_direct_body("u2"), json!({ "conv_type": "direct", "target_user": "u2" }));
+        let body = create_group_body("  Équipe Design  ", &["u2".to_string(), "u3".to_string()]);
+        assert_eq!(body, json!({ "conv_type": "group", "name": "Équipe Design", "member_ids": ["u2", "u3"] }));
+        let long = "x".repeat(GROUP_NAME_MAX + 20);
+        assert_eq!(create_group_body(&long, &[])["name"].as_str().map(|n| n.chars().count()), Some(GROUP_NAME_MAX));
+    }
+
+    #[test]
+    fn searching_and_creating_go_through_the_real_client() {
+        use crate::testing::{block_on, serve, test_session};
+        let _ui = crate::testing::ui_lock();
+        let mock = serve(|req| match (req.method.as_str(), req.path()) {
+            ("GET", "/api/v1/users/search") => (200, r#"{ "users": [ { "id": "u2", "username": "alice", "display_name": "Alice Nguyen" } ] }"#.into()),
+            ("POST", "/api/v1/chat/conversations") if req.json()["conv_type"] == "group" => (200, r#"{ "conversation": { "id": "g1" } }"#.into()),
+            ("POST", "/api/v1/chat/conversations") => (200, r#"{ "conversation": { "id": "c1" } }"#.into()),
+            _ => (404, "{}".into()),
+        });
+        let api = test_session(&mock.base).api;
+        let (found, direct, group) = block_on(async move {
+            let found = search_users(&api, "ali").await;
+            let direct = create_direct(&api, "u2").await;
+            let group = create_group(&api, "Équipe", &["u2".to_string()]).await;
+            (found, direct, group)
+        });
+        assert_eq!(found.expect("search").first().map(|p| p.name.as_str()), Some("Alice Nguyen"));
+        assert_eq!(direct.expect("direct"), "c1");
+        assert_eq!(group.expect("group"), "g1");
+        let seen = mock.seen();
+        assert_eq!(seen[0].query(), "q=ali&limit=50&scope=unit");
+        assert!(seen.iter().all(|s| s.bearer && s.device_key));
+        assert_eq!(seen[1].json()["target_user"], "u2");
+        assert_eq!(seen[2].json()["member_ids"], json!(["u2"]));
     }
 }

@@ -21,6 +21,9 @@
 
 mod clock;
 mod net;
+mod newchat;
+#[cfg(test)]
+mod testing;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -52,6 +55,7 @@ pub const YOU: &str = include_str!("views/you.kbview");
 /// Where each wired screen sits in [`VIEWS`].
 const IDX_LIST: usize = 0;
 const IDX_CONVERSATION: usize = 3;
+const IDX_NEWCHAT: usize = 4;
 const IDX_YOU: usize = 6;
 /// Where the shared sign-in screens start in [`VIEWS`].
 const SIGNIN_FIRST: usize = 7;
@@ -92,6 +96,8 @@ enum Screen {
     List,
     /// An open thread ([`State::thread`]).
     Conversation,
+    /// The new-discussion screen ([`State::newchat`]).
+    NewChat,
     /// The profile tab.
     You,
 }
@@ -110,6 +116,22 @@ struct Thread {
     has_more: bool,
     /// An older page is on its way.
     loading_older: bool,
+}
+
+impl Thread {
+    /// A thread just opened: nothing loaded yet.
+    fn new(id: String, title: String, is_group: bool, member_count: i64) -> Self {
+        Thread {
+            id,
+            title,
+            is_group,
+            member_count,
+            messages: Vec::new(),
+            status: "Chargement…".into(),
+            has_more: false,
+            loading_older: false,
+        }
+    }
 }
 
 /// The app state, on the UI thread (the shell runs `setup`, the events and the rendering on one thread). Every change
@@ -143,6 +165,9 @@ struct State {
     /// The messages sent and not confirmed yet (or refused), oldest first. They live here rather than in the open
     /// thread so one that failed is still there when its conversation is opened again.
     outbox: Vec<Outgoing>,
+
+    /// The new-discussion screen.
+    newchat: newchat::NewChat,
 }
 
 /// A message the user sent that the module has not confirmed yet (`failed` false: it is on its way) or refused
@@ -182,6 +207,7 @@ impl State {
             thread_gen: 0,
             members: BTreeMap::new(),
             outbox: Vec::new(),
+            newchat: newchat::NewChat::new(),
         }
     }
 
@@ -354,8 +380,8 @@ fn thread_rows(s: &State, t: &Thread) -> Vec<(Message, SendState)> {
             id: format!("local:{}", o.nonce),
             sender_id: s.me.clone(),
             created_ms: o.created_ms,
-            deleted: false,
             content: Content { text: Some(o.text.clone()), ..Content::default() },
+            ..Message::default()
         };
         (message, if o.failed { SendState::Failed } else { SendState::Sending })
     });
@@ -427,6 +453,8 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
         .set("account_handle", handle)
         .set("account_email", s.account_email.clone());
 
+    scope = newchat::add_scope(scope, s);
+
     if let Some(t) = &s.thread {
         let subtitle = thread_subtitle(s, t);
         scope = scope
@@ -463,6 +491,7 @@ fn view_index() -> usize {
             Screen::List => IDX_LIST,
             Screen::Conversation if s.thread.is_some() => IDX_CONVERSATION,
             Screen::Conversation => IDX_LIST,
+            Screen::NewChat => IDX_NEWCHAT,
             Screen::You => IDX_YOU,
         }
     })
@@ -487,6 +516,14 @@ fn on_event(ev: &TapEvent) {
         "refresh_list" => load_list(),
         "show_list" => show_list(),
         "open_you" => open_you(),
+        "open_newchat" => newchat::open(),
+        "newchat_back" => newchat::back(),
+        "newchat_group" => newchat::start_group(),
+        "newchat_single" => newchat::cancel_group(),
+        "newchat_search" => newchat::typed(ev.text.as_deref()),
+        "newchat_name" => newchat::name_typed(ev.text.as_deref()),
+        "newchat_pick" => newchat::pick(ev.item),
+        "newchat_create" => newchat::create_group(),
         "sign_out" => sign_out(),
         _ => {}
     }
@@ -559,25 +596,22 @@ fn open_conversation(item: Option<usize>) {
         STATE.with(|s| item.and_then(|i| visible(&s.borrow().conversations).get(i).map(|c| (*c).clone())));
     let Some(conv) = conv else { return };
     log::info!("KUBUNO: conversation opened: {}", conv.title);
+    open_thread(Thread::new(conv.id, conv.title, conv.is_group, conv.member_count));
+}
+
+/// Show `thread` and fetch its members and its newest page of messages.
+fn open_thread(thread: Thread) {
+    let id = thread.id.clone();
     let gen = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.thread_gen = s.thread_gen.wrapping_add(1);
-        s.thread = Some(Thread {
-            id: conv.id.clone(),
-            title: conv.title.clone(),
-            is_group: conv.is_group,
-            member_count: conv.member_count,
-            messages: Vec::new(),
-            status: "Chargement…".into(),
-            has_more: false,
-            loading_older: false,
-        });
+        s.thread = Some(thread);
         s.screen = Screen::Conversation;
         s.thread_gen
     });
     reset_composer();
     publish();
-    fetch_thread(conv.id, gen);
+    fetch_thread(id, gen);
 }
 
 /// Empty the composer and drop the keyboard: a draft belongs to the conversation it was typed in.
@@ -924,6 +958,7 @@ fn begin_sign_in() {
         s.thread_gen = s.thread_gen.wrapping_add(1);
         s.members.clear();
         s.outbox.clear();
+        s.newchat = newchat::NewChat::default();
     });
     reset_composer();
     kubuno_mobile_signin::start("Kubuno Chat", signed_in);
@@ -1055,8 +1090,8 @@ mod tests {
             id: id.into(),
             sender_id: sender.into(),
             created_ms: at(stamp),
-            deleted: false,
             content: Content { text: Some(text.into()), ..Content::default() },
+            ..Message::default()
         }
     }
 
@@ -1100,13 +1135,15 @@ mod tests {
 
     #[test]
     fn every_screen_renders() {
+        let _ui = testing::ui_lock();
         for src in VIEWS {
-            assert!(render_view(src, 1080, 2340, None, None).is_some());
+            assert!(render_view(src, 1080, 2340, None, None).is_some(), "{}", src.lines().nth(2).unwrap_or_default());
         }
     }
 
     #[test]
     fn the_screen_indexes_point_at_their_views() {
+        let _ui = testing::ui_lock();
         assert_eq!(VIEWS[IDX_LIST], CONVERSATIONLIST);
         assert_eq!(VIEWS[IDX_CONVERSATION], CONVERSATION);
         assert_eq!(VIEWS[IDX_YOU], YOU);
@@ -1116,6 +1153,7 @@ mod tests {
 
     #[test]
     fn a_launch_without_an_account_opens_the_sign_in() {
+        let _ui = testing::ui_lock();
         reset();
         assert_eq!(screen(), Screen::SignIn);
         assert_eq!(view_index(), SIGNIN_FIRST, "the server screen of the shared sign-in");
@@ -1123,6 +1161,7 @@ mod tests {
 
     #[test]
     fn avatars_follow_the_renderers_initials_and_colours() {
+        let _ui = testing::ui_lock();
         assert_eq!(initials("Alice Nguyen"), "AN");
         assert_eq!(initials("Équipe Design"), "ÉD");
         assert_eq!(initials("zzandroid2"), "Z");
@@ -1136,6 +1175,7 @@ mod tests {
 
     #[test]
     fn every_avatar_slot_has_a_circle_colour_and_a_readable_name_colour() {
+        let _ui = testing::ui_lock();
         assert_eq!(AVATAR_COLORS.len(), AVATAR_SLOTS);
         assert_eq!(SENDER_COLORS.len(), AVATAR_SLOTS);
         for c in AVATAR_COLORS.iter().chain(SENDER_COLORS.iter()) {
@@ -1153,6 +1193,7 @@ mod tests {
 
     #[test]
     fn the_list_hides_archived_pins_first_then_the_most_recent() {
+        let _ui = testing::ui_lock();
         let mut archived = conv("a", "Archivée", "2026-10-19T11:00:00Z");
         archived.is_archived = true;
         let mut pinned = conv("p", "Épinglée", "2026-10-01T08:00:00Z");
@@ -1171,6 +1212,7 @@ mod tests {
 
     #[test]
     fn a_row_shows_its_preview_time_unread_state_and_badge() {
+        let _ui = testing::ui_lock();
         let mut unread = conv("c1", "Alice Nguyen", "2026-10-19T09:42:00Z");
         unread.unread_count = 3;
         unread.is_unread = true;
@@ -1204,6 +1246,7 @@ mod tests {
 
     #[test]
     fn a_conversation_marked_unread_by_hand_is_bold_without_a_badge() {
+        let _ui = testing::ui_lock();
         let mut c = conv("c1", "Alice", "2026-10-19T09:42:00Z");
         c.is_unread = true;
         listing(vec![c]);
@@ -1215,6 +1258,7 @@ mod tests {
 
     #[test]
     fn the_unread_badge_caps_at_ninety_nine() {
+        let _ui = testing::ui_lock();
         assert_eq!(badge_text(1), "1");
         assert_eq!(badge_text(99), "99");
         assert_eq!(badge_text(100), "99+");
@@ -1222,6 +1266,7 @@ mod tests {
 
     #[test]
     fn a_group_row_names_the_speaker_once_the_members_are_known() {
+        let _ui = testing::ui_lock();
         let mut g = conv("g1", "Équipe Design", "2026-10-19T08:15:00Z");
         g.is_group = true;
         g.last = Some(LastMessage { sender_id: "u7".into(), summary: "j'ai poussé la nouvelle maquette".into() });
@@ -1237,6 +1282,7 @@ mod tests {
 
     #[test]
     fn the_list_status_line_is_there_only_when_there_is_something_to_say() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         assert!(!on(&scope(), "list_has_status"));
         STATE.with(|s| s.borrow_mut().list_status = "Chargement…".into());
@@ -1247,6 +1293,7 @@ mod tests {
 
     #[test]
     fn a_loaded_list_replaces_the_rows_and_an_empty_one_says_so() {
+        let _ui = testing::ui_lock();
         listing(Vec::new());
         STATE.with(|s| s.borrow_mut().list_gen = 3);
         finish_list(2, Ok(vec![conv("c1", "Stale", "2026-10-19T09:42:00Z")]));
@@ -1265,6 +1312,7 @@ mod tests {
 
     #[test]
     fn a_failed_list_load_keeps_the_rows_and_does_not_sign_out() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         finish_list(0, Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
         assert!(STATE.with(|s| s.borrow().list_status.clone()).starts_with("Impossible de charger"));
@@ -1274,6 +1322,7 @@ mod tests {
 
     #[test]
     fn tapping_a_row_opens_that_conversation_by_its_sorted_index() {
+        let _ui = testing::ui_lock();
         let mut pinned = conv("p", "Épinglée", "2026-10-01T08:00:00Z");
         pinned.is_pinned = true;
         listing(vec![conv("new", "Récente", "2026-10-19T09:42:00Z"), pinned]);
@@ -1295,6 +1344,7 @@ mod tests {
 
     #[test]
     fn a_tap_outside_the_rows_does_nothing() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         open_conversation(None);
         open_conversation(Some(5));
@@ -1304,6 +1354,7 @@ mod tests {
 
     #[test]
     fn back_returns_to_the_list_and_drops_the_thread() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         open_conversation(Some(0));
         let gen = STATE.with(|s| s.borrow().thread_gen);
@@ -1318,6 +1369,7 @@ mod tests {
 
     #[test]
     fn a_thread_shows_its_messages_oldest_first_with_the_day_separator() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1363,6 +1415,7 @@ mod tests {
 
     #[test]
     fn each_bubble_binds_its_own_colours() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1384,6 +1437,7 @@ mod tests {
 
     #[test]
     fn message_times_follow_the_device_zone() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1398,6 +1452,7 @@ mod tests {
 
     #[test]
     fn a_group_names_the_sender_of_each_run_in_their_colour() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1438,6 +1493,7 @@ mod tests {
 
     #[test]
     fn the_group_header_lists_the_members_then_how_many_there_are() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| s.borrow_mut().thread = Some(thread("g1", "Équipe", true, Vec::new())));
         let subtitle = |scope: &Scope| on(scope, "has_subtitle").then(|| scope.text("subtitle").map(str::to_string)).flatten();
@@ -1464,6 +1520,7 @@ mod tests {
 
     #[test]
     fn deleted_and_empty_messages_say_so() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1483,6 +1540,7 @@ mod tests {
 
     #[test]
     fn messages_load_into_the_open_thread_and_a_stale_answer_is_ignored() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         open_conversation(Some(0));
         let gen = STATE.with(|s| s.borrow().thread_gen);
@@ -1508,6 +1566,7 @@ mod tests {
 
     #[test]
     fn an_empty_thread_says_so_and_a_failed_load_offers_to_retry() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         open_conversation(Some(0));
         let gen = STATE.with(|s| s.borrow().thread_gen);
@@ -1522,6 +1581,7 @@ mod tests {
 
     #[test]
     fn an_older_page_goes_in_front_without_duplicates() {
+        let _ui = testing::ui_lock();
         let held = vec![msg("m3", "u2", "2026-10-19T09:30:00Z", "c"), msg("m4", "me", "2026-10-19T09:31:00Z", "d")];
         let mut messages = held.clone();
         // The older page overlaps by one message (m3 landed while the page was in flight).
@@ -1531,6 +1591,7 @@ mod tests {
 
     #[test]
     fn loading_older_messages_uses_the_oldest_held_and_ignores_a_stale_answer() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1572,6 +1633,7 @@ mod tests {
 
     #[test]
     fn reloading_a_thread_clears_it_and_bumps_the_generation() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         open_conversation(Some(0));
         let gen = STATE.with(|s| s.borrow().thread_gen);
@@ -1583,6 +1645,7 @@ mod tests {
 
     #[test]
     fn the_member_cache_is_capped() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| s.borrow_mut().thread_gen = 1);
         for i in 0..=NAMES_MAX {
@@ -1594,6 +1657,7 @@ mod tests {
 
     #[test]
     fn the_tabs_switch_between_the_list_and_the_profile() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         on_event(&TapEvent { name: Some("tab_you".into()), handler: "open_you".into(), x: 0.0, y: 0.0, text: None, key: None, item: None });
         assert_eq!(screen(), Screen::You);
@@ -1605,6 +1669,7 @@ mod tests {
 
     #[test]
     fn the_profile_tab_shows_the_account() {
+        let _ui = testing::ui_lock();
         reset();
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1642,6 +1707,7 @@ mod tests {
 
     #[test]
     fn a_message_being_sent_shows_at_once_paler_then_becomes_final() {
+        let _ui = testing::ui_lock();
         open_thread(vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "Salut")]);
         STATE.with(|s| s.borrow_mut().thread.as_mut().expect("thread").status = EMPTY_STATUS.into());
         let out = queue("  Bonjour  ", "n1").expect("queued");
@@ -1679,6 +1745,7 @@ mod tests {
 
     #[test]
     fn a_failed_load_notice_is_not_cleared_by_a_send() {
+        let _ui = testing::ui_lock();
         open_thread(Vec::new());
         STATE.with(|s| s.borrow_mut().thread.as_mut().expect("thread").status = "Impossible de charger les messages. Touchez pour réessayer.".into());
         queue("coucou", "n1");
@@ -1688,6 +1755,7 @@ mod tests {
 
     #[test]
     fn nothing_is_queued_for_a_blank_text_and_the_text_is_capped() {
+        let _ui = testing::ui_lock();
         open_thread(Vec::new());
         assert!(queue("", "n").is_none() && queue("   \n ", "n").is_none());
         assert!(STATE.with(|s| s.borrow().outbox.is_empty()));
@@ -1698,6 +1766,7 @@ mod tests {
 
     #[test]
     fn the_outbox_is_bounded_and_the_failed_go_first() {
+        let _ui = testing::ui_lock();
         open_thread(Vec::new());
         for i in 0..OUTBOX_MAX {
             queue(&format!("m{i}"), &format!("n{i}"));
@@ -1716,6 +1785,7 @@ mod tests {
 
     #[test]
     fn a_failed_send_turns_red_and_a_tap_sends_it_again_with_the_same_nonce() {
+        let _ui = testing::ui_lock();
         let held = vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "Salut"), msg("m2", "me", "2026-10-19T09:31:00Z", "Re")];
         open_thread(held);
         queue("un", "n1");
@@ -1746,6 +1816,7 @@ mod tests {
 
     #[test]
     fn an_answer_for_a_closed_thread_still_updates_the_list() {
+        let _ui = testing::ui_lock();
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -1765,6 +1836,7 @@ mod tests {
 
     #[test]
     fn a_message_sent_while_the_page_loads_is_kept_by_the_page() {
+        let _ui = testing::ui_lock();
         let sent = msg("m9", "me", "2026-10-19T10:00:00Z", "pendant");
         let page = vec![msg("m1", "u2", "2026-10-19T09:00:00Z", "a"), msg("m2", "u2", "2026-10-19T09:30:00Z", "b")];
         let merged = merge_newer(page.clone(), vec![sent.clone()]);
@@ -1777,6 +1849,7 @@ mod tests {
 
     #[test]
     fn opening_an_unread_conversation_marks_it_read_and_a_failure_puts_the_badge_back() {
+        let _ui = testing::ui_lock();
         let mut unread = conv("c1", "Alice", "2026-10-19T09:42:00Z");
         unread.unread_count = 3;
         let mut by_hand = conv("c2", "Léa", "2026-10-19T09:00:00Z");
@@ -1808,6 +1881,7 @@ mod tests {
 
     #[test]
     fn a_page_load_does_not_touch_the_unread_marks_without_a_session() {
+        let _ui = testing::ui_lock();
         // Marking read needs the session's client: with none (a tool rendering the views), nothing is cleared
         // behind the module's back.
         let mut unread = conv("c1", "Alice", "2026-10-19T09:42:00Z");
@@ -1840,6 +1914,7 @@ mod tests {
 
     #[test]
     fn an_outgoing_bubble_exists_only_for_the_rows_that_are_outgoing() {
+        let _ui = testing::ui_lock();
         let sender = |i: usize| if [1, 4, 5].contains(&i) { "me" } else { "u2" };
         open_thread((0..8).map(|i| msg(&format!("m{i}"), sender(i), "2026-10-19T09:30:00Z", "x")).collect());
         // Visible="{Bind is_out}" drops the bubble of the incoming rows: only rows 1, 4 and 5 have one.
@@ -1851,6 +1926,7 @@ mod tests {
 
     #[test]
     fn the_thread_opens_on_the_newest_message() {
+        let _ui = testing::ui_lock();
         // 80 outgoing messages: far more than one screen holds, so where the list opens shows in which rows are on screen.
         open_thread((0..80).map(|i| msg(&format!("m{i}"), "me", "2026-10-19T09:30:00Z", "x")).collect());
         let rows = outgoing_rows();
@@ -1864,6 +1940,7 @@ mod tests {
 
     #[test]
     fn each_bubbles_bound_colour_reaches_the_pixels() {
+        let _ui = testing::ui_lock();
         open_thread(vec![msg("m1", "u2", "2026-10-19T09:30:00Z", "x"), msg("m2", "me", "2026-10-19T09:31:00Z", "y")]);
         set_data(scope());
         let sent = kubuno_mobile_render::render_view(CONVERSATION, 1080, 2340, None, None).expect("render");
@@ -1884,6 +1961,7 @@ mod tests {
 
     #[test]
     fn the_avatars_are_bound_per_row() {
+        let _ui = testing::ui_lock();
         // The list: each row's avatar circle is in its own bound colour.
         let names = ["Alice Nguyen", "Léa Rousseau", "Thomas Petit", "Marc Dubois"];
         listing(names.iter().enumerate().map(|(i, n)| conv(&format!("c{i}"), n, "2026-10-19T09:42:00Z")).collect());
@@ -1902,6 +1980,7 @@ mod tests {
 
     #[test]
     fn the_views_hold_no_zero_or_one_repeater_and_declare_what_the_app_relies_on() {
+        let _ui = testing::ui_lock();
         // The conditionals are Visible flags now: the only Repeater left is the list itself.
         assert_eq!(CONVERSATION.matches("<Repeater").count(), 1);
         assert!(CONVERSATION.contains(r#"<Repeater Items="messages">"#));
@@ -1918,6 +1997,7 @@ mod tests {
 
     #[test]
     fn enter_in_the_composer_raises_the_send_event_with_the_typed_text() {
+        let _ui = testing::ui_lock();
         use kubuno_mobile_render::{input_clear, input_key, register_input_fields, InputKey};
         input_clear();
         open_thread(Vec::new());

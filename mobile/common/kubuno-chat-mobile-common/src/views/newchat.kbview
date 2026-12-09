@@ -1,62 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Chat · New chat - (NewChatScreen.kt): header, the "Nouveau groupe" / "Nouvelle réunion" shortcuts, a people
-  search field and the contacts list (avatar + display name + username). Light theme, logical px (~390 wide).
+  Chat · New chat - (NewChatScreen.kt): header, the "Nouveau groupe" shortcut, a people search field and the people
+  list (avatar + display name + username). A tap on a person opens the direct conversation with them; in the group
+  mode a tap picks them (a check mark shows) and the group is created once it has a name and a member. Light theme,
+  logical px (~390 wide).
+
+  Data (newchat.rs publishes it, with the renderer's binding primitives; a flag is "1" or empty):
+    nc_title                    the header's title (new discussion / new group)
+    nc_direct / nc_group        which mode is on
+    nc_selection                who is picked, for the group mode's summary line
+    nc_can_create, nc_busy      the group has a name and a member / a creation is on its way
+    nc_has_status + nc_status   the searching / nobody-found / error line
+    people                      one item per person: name, handle, initials, avatar_bg, picked
+  The "Nouvelle réunion" shortcut of the Kotlin app is left out: meetings need calls (see the README's gaps).
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
        Layout="Dock" BackColor="#FFFFFF">
 
   <Stack Dock="Top" Gap="0">
     <Stack Direction="LeftToRight" CrossAlign="Center" Gap="4" Height="56" Padding="4, 0, 8, 0" BackColor="#FFFFFF">
-      <IconButton Icon="ArrowLeft" Diameter="40" IconSize="22" IconColor="#5F6368"/>
-      <Label Stack.Fill="true" Text="Nouvelle discussion" Role="Subtitle" FontWeight="SemiBold" ForeColor="#111827" Overflow="Ellipsis"/>
+      <IconButton x:Name="newchat_back" OnClick="newchat_back" Icon="ArrowLeft" Diameter="40" IconSize="22" IconColor="#5F6368"/>
+      <Label Stack.Fill="true" Text="{Bind nc_title}" Role="Subtitle" FontWeight="SemiBold" ForeColor="#111827" Overflow="Ellipsis"/>
     </Stack>
     <Separator/>
+  </Stack>
+
+  <!-- Group mode: the name, who is picked, and the create button -->
+  <!-- (a hidden element must not be the docked one: the renderer drops the whole dock when a docked child is hidden) -->
+  <Stack Dock="Bottom" Gap="0">
+   <Stack Visible="{Bind nc_group}" Gap="8" Padding="12, 8, 12, 12" BackColor="#F8FAFC">
+    <Label Text="{Bind nc_selection}" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
+    <TextField x:Name="nc_group_name" Placeholder="Nom du groupe" MaxLength="100" OnTextChanged="newchat_name"/>
+    <Stack Direction="LeftToRight" Gap="8">
+      <Label x:Name="newchat_single" OnClick="newchat_single" Stack.Fill="true" Text="Annuler" Role="Body" FontWeight="SemiBold" ForeColor="#2563EB"
+             TextAlign="MiddleCenter" Padding="0, 12, 0, 12"/>
+      <Label x:Name="newchat_create" Visible="{Bind nc_can_create}" OnClick="newchat_create" Stack.Fill="true" Text="Créer le groupe" Role="Body"
+             FontWeight="SemiBold" ForeColor="#FFFFFF" BackColor="#2563EB" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 12, 0, 12"/>
+    </Stack>
+   </Stack>
   </Stack>
 
   <ScrollArea Dock="Fill">
     <Stack Gap="0" Padding="0, 4, 0, 16">
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="16" Padding="16, 10, 16, 10">
+      <Stack Visible="{Bind nc_direct}" x:Name="newchat_group" OnClick="newchat_group" Direction="LeftToRight" CrossAlign="Center" Gap="16" Padding="16, 10, 16, 10">
         <Stack CrossAlign="Center" Justify="Center" BackColor="#DBEAFE" CornerRadius="9999" Width="50" Height="50">
           <Icon Name="Users" Size="24" ForeColor="#2563EB"/>
         </Stack>
         <Label Stack.Fill="true" Text="Nouveau groupe" Role="Body" FontWeight="SemiBold" ForeColor="#111827"/>
       </Stack>
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="16" Padding="16, 10, 16, 10">
-        <Stack CrossAlign="Center" Justify="Center" BackColor="#DBEAFE" CornerRadius="9999" Width="50" Height="50">
-          <Icon Name="Video" Size="24" ForeColor="#2563EB"/>
-        </Stack>
-        <Label Stack.Fill="true" Text="Nouvelle réunion" Role="Body" FontWeight="SemiBold" ForeColor="#111827"/>
-      </Stack>
 
       <Stack Padding="16, 6, 16, 8">
-        <SearchField Placeholder="Rechercher une personne"/>
+        <SearchField x:Name="nc_search" Placeholder="Rechercher une personne" OnTextChanged="newchat_search" OnSearch="newchat_search"/>
       </Stack>
+
+      <Label Visible="{Bind nc_has_status}" Text="{Bind nc_status}" Role="Body" ForeColor="#6B7280" Overflow="Wrap" TextAlign="TopCenter" Padding="24, 12, 24, 8"/>
 
       <Label Text="Contacts de votre unité" Role="Meta" FontWeight="SemiBold" ForeColor="#6B7280" Padding="16, 4, 16, 6"/>
 
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Alice Nguyen" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="1">
-          <Label Text="Alice Nguyen" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="@alice.nguyen" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
+      <Repeater Items="people">
+        <Stack x:Name="newchat_person" OnClick="newchat_pick" Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
+          <Stack CrossAlign="Center" Justify="Center" Width="50" Height="50" CornerRadius="9999" BackColor="{Bind avatar_bg}">
+            <Label Text="{Bind initials}" Role="Title" FontWeight="Bold" ForeColor="#FFFFFF"/>
+          </Stack>
+          <Stack Stack.Fill="true" Gap="1">
+            <Label Text="{Bind name}" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
+            <Label Text="{Bind handle}" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
+          </Stack>
+          <Icon Visible="{Bind picked}" Name="Check" Size="22" ForeColor="#2563EB"/>
         </Stack>
-      </Stack>
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Marc Dupont" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="1">
-          <Label Text="Marc Dupont" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="@marc.dupont" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Stack>
-      </Stack>
-      <Stack Direction="LeftToRight" CrossAlign="Center" Gap="12" Padding="16, 10, 16, 10">
-        <Avatar DisplayName="Léa Rousseau" AvatarSize="50"/>
-        <Stack Stack.Fill="true" Gap="1">
-          <Label Text="Léa Rousseau" Role="Body" ForeColor="#111827" Overflow="Ellipsis"/>
-          <Label Text="@lea.rousseau" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
-        </Stack>
-      </Stack>
+      </Repeater>
 
     </Stack>
   </ScrollArea>

@@ -8,7 +8,7 @@
   bound colours): list_has_status + list_status (a loading / empty / error line; a tap reloads) and "rows", one item
   per conversation: title, preview, time, initials, count (the unread badge text), avatar_bg (the avatar's colour),
   unread / read (which title and time style the row gets) and has_badge. A tap on a row runs open_conversation with
-  the row's index. The Camera, "+", search and filter chips are not wired yet.
+  the row's index. The "+" opens the new-discussion screen (open_newchat); the Camera, search and filter chips are not wired yet.
 -->
 <Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
        Layout="Dock" BackColor="#FFFFFF">
@@ -21,7 +21,7 @@
       </Stack>
       <Stack Stack.Fill="true"/>
       <IconButton Icon="Camera" Diameter="40" IconSize="22" IconColor="#5F6368"/>
-      <Stack CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="38" Height="38">
+      <Stack x:Name="new_chat" OnClick="open_newchat" CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="38" Height="38">
         <Icon Name="Plus" Size="22" ForeColor="#FFFFFF"/>
       </Stack>
     </Stack>

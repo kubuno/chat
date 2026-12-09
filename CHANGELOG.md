@@ -13,6 +13,10 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: start conversations.** The "+" of the Discussions tab opens the new-discussion screen: search the
+  people directory of your unit (or scroll it), tap a person to open the direct conversation with them (an existing
+  one is reused, never duplicated), or tap "Nouveau groupe", pick several people, name the group and create it. The new
+  conversation opens at once and shows in the list. Meetings are not part of this screen (calls are not ported yet).
 - **Mobile app: read your conversations from your Kubuno server (read-only first pass).** The Rust mobile app's
   conversation list and thread are now driven by the live Chat module instead of placeholder rows. It opens the shared
   sign-in when no session is stored (and restores the session at the next launch), lists your conversations (archived
