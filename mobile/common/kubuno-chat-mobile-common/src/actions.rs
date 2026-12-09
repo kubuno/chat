@@ -1,9 +1,9 @@
 //! Acting on a message: react to it, answer it, edit it, delete it.
 //!
-//! The renderer has no long-press, so a tap on a bubble selects it and an actions panel opens above the composer
-//! (`views/conversation.kbview`): the quick reactions, then Répondre / Modifier / Supprimer (the last two on one's own
-//! messages; the deletion asks for a second tap). The renderer cannot paint colour emoji (it skips the glyphs), so a
-//! reaction is shown by its name ("Pouce 2") while the emoji itself is what the module stores, as for every client.
+//! A long press on a bubble (`OnLongPress`) opens an actions panel above the composer (`views/conversation.kbview`); a
+//! tap on it does the same and a second tap closes it (the fallback for a finger that lifts too early): the quick
+//! reactions, then Répondre / Modifier / Supprimer (the last two on one's own messages; the deletion asks for a second
+//! tap). Reactions are drawn as the colour emoji the module stores ("👍 2 · ❤️ 1"), as on every client.
 //!
 //! Every change is optimistic: the bubble changes at once and goes back, with a notice, when the module refuses.
 
@@ -13,9 +13,8 @@ use kubuno_mobile_render::{input_focus, input_set_value, input_value, post_ui, S
 use crate::net::{self, Message};
 use crate::{api, begin_sign_in, publish, session_expired, thread_rows, SendState, State, Thread, COMPOSER, STATE};
 
-/// The reactions the panel offers: the emoji the module stores, and its name on screen.
-pub(crate) const REACTIONS: [(&str, &str); 6] =
-    [("👍", "Pouce"), ("❤️", "Cœur"), ("😂", "Rire"), ("😮", "Surpris"), ("😢", "Triste"), ("🙏", "Merci")];
+/// The reactions the panel offers: the emoji the module stores, drawn as they are.
+pub(crate) const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 /// What the next send of the composer does.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -28,15 +27,9 @@ pub(crate) enum Compose {
     Edit(String),
 }
 
-/// The name a reaction goes by on screen (an emoji this app does not know is called "Réaction": its glyph would be
-/// skipped by the renderer).
-pub(crate) fn reaction_name(emoji: &str) -> &str {
-    REACTIONS.iter().find(|(e, _)| *e == emoji).map_or("Réaction", |(_, n)| n)
-}
-
-/// The line under a bubble: `Pouce 2 · Cœur 1`, in the order the reactions came.
+/// The line under a bubble: `👍 2 · ❤️ 1`, in the order the reactions came.
 pub(crate) fn reactions_line(m: &Message) -> String {
-    m.reactions.iter().map(|r| format!("{} {}", reaction_name(&r.emoji), r.users.len())).collect::<Vec<_>>().join(" · ")
+    m.reactions.iter().map(|r| format!("{} {}", r.emoji, r.users.len())).collect::<Vec<_>>().join(" · ")
 }
 
 /// The message behind row `item` of the thread, when it is one the module holds (not one still on its way or failed).
@@ -53,6 +46,15 @@ fn selected(t: &Thread) -> Option<&Message> {
 
 /// A tap on a sent bubble: select it (a second tap on it closes the panel).
 pub(crate) fn select(item: Option<usize>) {
+    choose(item, true);
+}
+
+/// A long press on a sent bubble: select it (and keep it selected when it already is).
+pub(crate) fn open_for(item: Option<usize>) {
+    choose(item, false);
+}
+
+fn choose(item: Option<usize>, toggle: bool) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let Some(m) = sent_message(&s, item) else { return };
@@ -60,7 +62,7 @@ pub(crate) fn select(item: Option<usize>) {
             return;
         }
         if let Some(t) = s.thread.as_mut() {
-            t.selected = if t.selected.as_deref() == Some(m.id.as_str()) { None } else { Some(m.id) };
+            t.selected = if toggle && t.selected.as_deref() == Some(m.id.as_str()) { None } else { Some(m.id) };
             t.confirm_delete = false;
         }
     });
@@ -80,7 +82,7 @@ pub(crate) fn close() {
 
 /// A reaction of the panel was tapped (`item` = its index in [`REACTIONS`]): toggle it on the selected message.
 pub(crate) fn react(item: Option<usize>) {
-    let Some(emoji) = item.and_then(|i| REACTIONS.get(i)).map(|(e, _)| (*e).to_string()) else { return };
+    let Some(emoji) = item.and_then(|i| REACTIONS.get(i)).map(|e| (*e).to_string()) else { return };
     let Some(api) = api() else { return };
     let request = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -319,16 +321,11 @@ pub(crate) fn quote_of(s: &State, t: &Thread, id: &str) -> String {
 pub(crate) fn add_scope(scope: Scope, s: &State, t: &Thread) -> Scope {
     let me = &s.me;
     let sel = selected(t);
-    let chips: Vec<Scope> = REACTIONS
-        .iter()
-        .map(|(emoji, name)| {
-            let mine = sel.is_some_and(|m| m.reactions.iter().any(|r| r.emoji == *emoji && r.users.contains(me)));
-            Scope::new()
-                .set("name", *name)
-                .set("bg", if mine { "#DBEAFE" } else { "#F1F3F4" })
-                .set("fg", if mine { "#1D4ED8" } else { "#374151" })
-        })
-        .collect();
+    let mut scope = scope;
+    for (i, emoji) in REACTIONS.iter().enumerate() {
+        let mine = sel.is_some_and(|m| m.reactions.iter().any(|r| r.emoji == *emoji && r.users.contains(me)));
+        scope = scope.set(format!("r{i}_emoji"), *emoji).set(format!("r{i}_bg"), if mine { "#DBEAFE" } else { "#F1F3F4" });
+    }
     let mine_msg = sel.is_some_and(|m| &m.sender_id == me);
     let bar = match &t.compose {
         Compose::New => None,
@@ -337,7 +334,6 @@ pub(crate) fn add_scope(scope: Scope, s: &State, t: &Thread) -> Scope {
     };
     scope
         .set("sel_open", crate::flag(sel.is_some()))
-        .list("sel_reactions", chips)
         .set("sel_can_edit", crate::flag(sel.and_then(|m| editable_text(m, me)).is_some()))
         .set("sel_can_delete", crate::flag(mine_msg))
         .set("sel_delete_label", if t.confirm_delete { "Confirmer la suppression" } else { "Supprimer" })
@@ -397,23 +393,42 @@ mod tests {
         STATE.with(|s| s.borrow().thread.as_ref().and_then(|t| t.messages.iter().find(|m| m.id == id).cloned()).expect("message"))
     }
 
+    #[test]
+    fn a_long_press_selects_a_message_and_keeps_it_selected_a_tap_toggles() {
+        thread_with(None);
+        let selected = || STATE.with(|s| s.borrow().thread.as_ref().and_then(|t| t.selected.clone()));
+        open_for(Some(0));
+        assert_eq!(selected().as_deref(), Some("m1"));
+        open_for(Some(0));
+        assert_eq!(selected().as_deref(), Some("m1"), "a second long press does not close it");
+        select(Some(0));
+        assert_eq!(selected(), None, "the tap fallback toggles");
+        select(Some(1));
+        assert_eq!(selected().as_deref(), Some("m2"));
+        open_for(Some(0));
+        assert_eq!(selected().as_deref(), Some("m1"), "another message takes the selection");
+        open_for(Some(9));
+        assert_eq!(selected().as_deref(), Some("m1"), "a row that is not a sent message changes nothing");
+    }
+
     fn notice() -> String {
         STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.notice.clone()).unwrap_or_default())
     }
 
     #[test]
-    fn reactions_are_named_because_the_renderer_skips_emoji() {
-        assert_eq!(reaction_name("👍"), "Pouce");
-        assert_eq!(reaction_name("🦄"), "Réaction");
+    fn reactions_show_as_emoji_with_their_count() {
         let mut m = text_msg("m1", "u2", "x");
         m.add_reaction("👍", "a");
         m.add_reaction("👍", "b");
         m.add_reaction("❤️", "a");
         m.add_reaction("👍", "a"); // the same person twice counts once
-        assert_eq!(reactions_line(&m), "Pouce 2 · Cœur 1");
+        assert_eq!(reactions_line(&m), "👍 2 · ❤️ 1");
         m.remove_reaction("👍", "a");
         m.remove_reaction("👍", "b");
-        assert_eq!(reactions_line(&m), "Cœur 1");
+        assert_eq!(reactions_line(&m), "❤️ 1");
+        // Any emoji the module stores is shown as it is, a reaction this app does not offer included.
+        m.add_reaction("🦄", "a");
+        assert_eq!(reactions_line(&m), "❤️ 1 · 🦄 1");
     }
 
     #[test]
@@ -426,7 +441,7 @@ mod tests {
         assert_eq!(sc.text("sel_open"), Some("1"));
         assert_eq!(sc.text("sel_can_delete"), Some("1"));
         assert_eq!(sc.text("sel_can_edit"), Some("1"));
-        assert_eq!(sc.items("sel_reactions").map(<[Scope]>::len), Some(6));
+        assert_eq!((sc.text("r0_emoji"), sc.text("r5_emoji")), (Some("👍"), Some("🙏")));
         select(Some(1));
         assert_eq!(scope().text("sel_open"), Some(""));
         // Someone else's message: no edit, no delete.
@@ -447,15 +462,14 @@ mod tests {
         let mock = serve(|_| (200, r#"{ "ok": true }"#.into()));
         thread_with(Some(&mock.base));
         select(Some(0));
-        react(Some(0)); // Pouce
-        assert_eq!(reactions_line(&message("m1")), "Pouce 1");
+        react(Some(0)); // 👍
+        assert_eq!(reactions_line(&message("m1")), "👍 1");
         assert_eq!(scope().text("sel_open"), Some(""), "the panel closes");
         wait_until(|| mock.seen().len() == 1);
         assert_eq!((mock.seen()[0].method.as_str(), mock.seen()[0].target.as_str()), ("POST", "/api/v1/chat/messages/m1/reactions"));
         // The same reaction again takes it back.
         select(Some(0));
-        let chip = scope().items("sel_reactions").map(|c| c[0].text("bg").map(str::to_string));
-        assert_eq!(chip, Some(Some("#DBEAFE".to_string())), "one's own reaction is highlighted");
+        assert_eq!(scope().text("r0_bg"), Some("#DBEAFE"), "one's own reaction is highlighted");
         react(Some(0));
         assert_eq!(reactions_line(&message("m1")), "");
         wait_until(|| mock.seen().len() == 2);

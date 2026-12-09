@@ -20,6 +20,8 @@
 #![allow(clippy::missing_const_for_thread_local)]
 
 mod actions;
+mod alerts;
+mod attach;
 mod cache;
 mod clock;
 mod live;
@@ -35,6 +37,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use kubuno_mobile_account::{platform_store, spawn, ApiClient, ApiError, ErrorClass, Session};
+use kubuno_mobile_platform::storage::AppDir;
 use kubuno_mobile_render::{
     input_blur, input_focus, input_set_value, input_value, post_ui, scroll_area_id, scroll_to_end, set_data, App, Scope,
     TapEvent,
@@ -139,6 +142,8 @@ struct Thread {
     notice: String,
     /// The other person of a direct conversation (their status shows in the header).
     peer: Option<String>,
+    /// The attach sheet (photos, files, camera) is open.
+    attach_open: bool,
 }
 
 impl Thread {
@@ -158,6 +163,7 @@ impl Thread {
             confirm_delete: false,
             notice: String::new(),
             peer: None,
+            attach_open: false,
         }
     }
 }
@@ -545,6 +551,7 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
             .set("older_text", if t.loading_older { "Chargement…" } else { "Charger les messages précédents" })
             .list("messages", message_scopes(s, t, now_ms, off));
         scope = actions::add_scope(scope, s, t);
+        scope = attach::add_scope(scope, t);
     }
     scope
 }
@@ -590,9 +597,15 @@ fn on_event(ev: &TapEvent) {
         "load_older" => load_older(),
         "send_message" => send_message(),
         "tap_message" => tap_message(ev.item),
+        "hold_message" => actions::open_for(ev.item),
+        "attach_toggle" => attach::toggle(),
+        "attach_photos" => attach::pick_photos(),
+        "attach_files" => attach::pick_files(),
+        "attach_camera" => attach::take_photo(),
+        "attach_close" => attach::close(),
         "open_image" => media::open_viewer(ev.item),
         "close_viewer" => media::close_viewer(),
-        "react" => actions::react(ev.item),
+        h if h.starts_with("react_") => actions::react(h["react_".len()..].parse().ok()),
         "start_reply" => actions::start_reply(),
         "start_edit" => actions::start_edit(),
         "delete_message" => actions::delete(),
@@ -686,15 +699,30 @@ fn open_conversation(item: Option<usize>) {
     let conv: Option<Conversation> =
         STATE.with(|s| item.and_then(|i| visible(&s.borrow().conversations).get(i).map(|c| (*c).clone())));
     let Some(conv) = conv else { return };
+    open_conv(conv);
+}
+
+fn open_conv(conv: Conversation) {
     log::info!("KUBUNO: conversation opened: {}", conv.title);
     let mut thread = Thread::new(conv.id, conv.title, conv.is_group, conv.member_count);
     thread.peer = conv.peer_id;
     open_thread(thread);
 }
 
+/// Open the conversation `id` (a tap on its notification). Ignored while signed out; a conversation the list does not
+/// hold yet opens untitled and the fetch fills it in.
+pub(crate) fn open_conversation_by_id(id: &str) {
+    if STATE.with(|s| s.borrow().session.is_none()) {
+        return;
+    }
+    let known = STATE.with(|s| s.borrow().conversations.iter().find(|c| c.id == id).cloned());
+    open_conv(known.unwrap_or_else(|| Conversation { id: id.to_string(), title: "Discussion".into(), ..Conversation::default() }));
+}
+
 /// Show `thread` and fetch its members and its newest page of messages.
 fn open_thread(thread: Thread) {
     let id = thread.id.clone();
+    alerts::clear(&id);
     if let Some(peer) = thread.peer.clone() {
         presence::fetch(&peer);
     }
@@ -1142,6 +1170,7 @@ fn signed_in(session: Session) {
     if let Some(session) = STATE.with(|s| s.borrow().session.clone()) {
         live::start(session);
     }
+    alerts::ask_permission();
     load_list();
     refresh_profile();
     presence::fetch(&STATE.with(|s| s.borrow().me.clone()));
@@ -1178,7 +1207,7 @@ fn refresh_profile() {
 fn sign_out() {
     let Some(session) = STATE.with(|s| s.borrow_mut().session.take()) else { return begin_sign_in() };
     if let Some(account) = cache::account_of_session(&session) {
-        cache::clear(platform_store().as_ref(), &account);
+        cache::clear(&AppDir::cache(), &account);
     }
     spawn(async move {
         let result = session.sign_out(platform_store()).await;
@@ -1204,6 +1233,8 @@ pub fn setup() {
             begin_sign_in();
         }
     }
+    // After the session: a tap on the notification that launched the app is delivered right here.
+    alerts::install_tap_handler();
 }
 
 /// The Kubuno Chat app, as the shells run it: its screens, the setup, and the navigation wiring (the shell asks
@@ -2150,9 +2181,9 @@ mod tests {
     #[test]
     fn the_views_hold_no_zero_or_one_repeater_and_declare_what_the_app_relies_on() {
         let _ui = testing::ui_lock();
-        // The conditionals are Visible flags: the Repeaters are the message list and the panel's reaction chips.
-        assert_eq!(CONVERSATION.matches("<Repeater").count(), 2);
-        assert!(CONVERSATION.contains(r#"<Repeater Items="sel_reactions">"#));
+        // The conditionals are Visible flags: the only Repeater is the message list (the reaction chips are static: a Repeater stacks in a column).
+        assert_eq!(CONVERSATION.matches("<Repeater").count(), 1);
+        assert!(CONVERSATION.contains(r#"OnClick="react_5""#));
         assert!(CONVERSATION.contains(r#"<Repeater Items="messages">"#));
         assert_eq!(CONVERSATIONLIST.matches("<Repeater").count(), 1);
         assert!(CONVERSATIONLIST.contains(r#"<Repeater Items="rows">"#));
@@ -2196,6 +2227,12 @@ mod tests {
         if let Ok(bold) = std::fs::read(font_bold_path(&font_path)) {
             font = font.with_bold(bold);
         }
+        if let Some(emoji) = std::env::var("KUBUNO_EMOJI").ok().and_then(|p| std::fs::read(p).ok()) {
+            font = font.with_emoji(emoji);
+        }
+        // The attach sheet needs a picker and a camera on the device.
+        kubuno_mobile_platform::picker::install(std::sync::Arc::new(kubuno_mobile_platform::picker::ScriptedPicker::default()));
+        kubuno_mobile_platform::camera::install(std::sync::Arc::new(kubuno_mobile_platform::camera::ScriptedCamera::default()));
         std::fs::create_dir_all(&out).expect("create out dir");
         let shot = |name: &str, view: &str| {
             let data = STATE.with(|s| build_scope(&s.borrow(), now(), cet));
@@ -2243,6 +2280,33 @@ mod tests {
             s.thread = Some(t);
         });
         shot("thread", CONVERSATION);
+
+        // The composer with its attach sheet open.
+        STATE.with(|s| {
+            if let Some(t) = s.borrow_mut().thread.as_mut() {
+                t.attach_open = true;
+            }
+        });
+        shot("composer", CONVERSATION);
+
+        // Reactions drawn as emoji, under the bubbles and in the actions panel.
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            if let Some(t) = s.thread.as_mut() {
+                t.attach_open = false;
+                t.messages[1].add_reaction("👍", "u2");
+                t.messages[1].add_reaction("👍", "u3");
+                t.messages[1].add_reaction("❤️", "u2");
+                t.messages[4].add_reaction("😂", "me");
+                t.selected = Some("m5".into());
+            }
+        });
+        shot("reactions", CONVERSATION);
+        STATE.with(|s| {
+            if let Some(t) = s.borrow_mut().thread.as_mut() {
+                t.selected = None;
+            }
+        });
 
         // A group thread.
         STATE.with(|s| {

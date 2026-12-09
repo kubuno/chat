@@ -3,11 +3,11 @@
 //! An attachment is an AES-256-GCM blob the module stores; its key and IV travel in the message envelope (the web
 //! client does the same, see the note in `net.rs`), so this app downloads the blob, opens it, and hands the bytes to the
 //! renderer's image registry under the blob's id (`Image="{Bind image_key}"`). The renderer decodes JPEG and PNG: a photo
-//! in another format, a video, a voice message or a document shows as a labelled line instead - this app has no way yet
-//! to open or play them (the shells have no "open with" / player bridge, see the README's gaps).
+//! in another format, a video, a voice message or a document shows as a labelled line instead - this app does not open or
+//! play them yet (see the README's gaps).
 //!
-//! Sending is the same path backwards ([`send_attachment`]): seal the bytes, upload them, send the message. There is no
-//! file or photo picker in the shells yet, so no screen offers it; a shell that gains a picker calls it.
+//! Sending is the same path backwards ([`send_attachment`]): seal the bytes, upload them, send the message. The
+//! composer's paperclip ([`crate::attach`]) feeds it from the OS picker and the camera.
 //!
 //! The renderer cannot bind a size, so a photo is drawn in one of three boxes chosen from its shape: square,
 //! landscape or portrait (cropped to fill, as the renderer's `Image` does).
@@ -277,7 +277,7 @@ fn kind_of(mime: &str) -> &'static str {
 }
 
 /// Send `attachment` to the conversation on screen, with an optional caption: seal it, upload it, send the message,
-/// and show it in the thread once the module has it. Called by a shell that has a file or photo picker (none does yet).
+/// and show it in the thread once the module has it. Called by [`crate::attach`] with what the picker or the camera returned.
 pub fn send_attachment(attachment: Attachment, caption: &str) {
     let Some(api) = api() else { return };
     let Some(conv_id) = STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.id.clone())) else { return };

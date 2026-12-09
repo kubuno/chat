@@ -182,7 +182,15 @@ pub(crate) fn apply(s: &mut State, ev: Event) -> Effects {
 }
 
 /// An event reached the UI thread: apply it, show it, run what it asked.
-fn on_event(ev: Event) {
+pub(crate) fn on_event(ev: Event) {
+    // A message for a conversation that is not on screen notifies (decided before the event changes the state).
+    let alert = match &ev {
+        Event::NewMessage(m) => STATE.with(|s| crate::alerts::for_message(&s.borrow(), m)),
+        _ => None,
+    };
+    if let Some(alert) = alert {
+        crate::alerts::post(&alert);
+    }
     let fx = STATE.with(|s| apply(&mut s.borrow_mut(), ev));
     publish();
     crate::media::fetch_missing();

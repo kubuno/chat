@@ -22,12 +22,14 @@
   Attachments: has_image + image_key + img_square / img_landscape / img_portrait (a photo, drawn in the box of its
   shape; a tap opens the viewer), has_note + media_note (the labelled line of a document, or of a photo not loaded),
   has_text + text (the message, or an attachment's caption).
-  Per message also: has_reply + reply_text (the quote of the message answered), has_reactions + reactions_text ("Pouce 2 · Cœur 1"),
-  and the time line reads "modifié · 09:42" once edited. A tap on a sent bubble selects it (tap_message); a tap on a failed
-  outgoing one sends it again.
-  Actions panel (above the composer): sel_open, sel_reactions (name, bg, fg: one chip each, tap = react), sel_can_edit,
+  Per message also: has_reply + reply_text (the quote of the message answered), has_reactions + reactions_text ("👍 2 · ❤️ 1", drawn as colour emoji),
+  and the time line reads "modifié · 09:42" once edited. A long press on a sent bubble opens its actions (hold_message); a tap does too (tap_message, the
+  fallback) and a tap on a failed outgoing one sends it again.
+  Actions panel (above the composer): sel_open, r0_emoji..r5_emoji + r0_bg..r5_bg (one chip each, tap = react_N), sel_can_edit,
   sel_can_delete + sel_delete_label. Reply / edit bar: compose_bar + compose_label + compose_quote. thread_has_notice +
   thread_notice: a refused change.
+  Attach: attach_available (the paperclip shows only where the device has a picker), attach_open (the sheet above the
+  composer: Photos, Fichiers, and Appareil photo when attach_camera).
   The composer is a TextField (Enter or the send button sends; the engine edits it, lib.rs reads it). The call
   actions are not wired yet: calls and presence come later.
 -->
@@ -60,9 +62,13 @@
     <!-- Actions on the selected message -->
     <Stack Visible="{Bind sel_open}" Gap="6" Padding="10, 8, 10, 8" BackColor="#FFFFFF">
       <Stack Direction="LeftToRight" Gap="6">
-        <Repeater Items="sel_reactions">
-          <Label x:Name="react" OnClick="react" Stack.Fill="true" Text="{Bind name}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind fg}" BackColor="{Bind bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
-        </Repeater>
+        <!-- One chip per quick reaction (a Repeater always stacks its items in a column) -->
+        <Label x:Name="react_0" OnClick="react_0" Stack.Fill="true" Text="{Bind r0_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r0_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="react_1" OnClick="react_1" Stack.Fill="true" Text="{Bind r1_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r1_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="react_2" OnClick="react_2" Stack.Fill="true" Text="{Bind r2_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r2_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="react_3" OnClick="react_3" Stack.Fill="true" Text="{Bind r3_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r3_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="react_4" OnClick="react_4" Stack.Fill="true" Text="{Bind r4_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r4_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="react_5" OnClick="react_5" Stack.Fill="true" Text="{Bind r5_emoji}" Role="Subtitle" ForeColor="#374151" BackColor="{Bind r5_bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
       </Stack>
       <Stack Direction="LeftToRight" Gap="4">
         <Label x:Name="reply_action" OnClick="start_reply" Stack.Fill="true" Text="Répondre" Role="Body" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
@@ -70,6 +76,23 @@
         <Label x:Name="delete_action" Visible="{Bind sel_can_delete}" OnClick="delete_message" Stack.Fill="true" Text="{Bind sel_delete_label}" Role="Body" FontWeight="SemiBold" ForeColor="#D93025" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
         <Label x:Name="close_actions" OnClick="close_actions" Text="Fermer" Role="Body" ForeColor="#6B7280" TextAlign="MiddleCenter" Padding="12, 8, 12, 8"/>
       </Stack>
+    </Stack>
+
+    <!-- Attach: where the file comes from -->
+    <Stack Visible="{Bind attach_open}" Direction="LeftToRight" Gap="4" Padding="10, 8, 10, 8" BackColor="#FFFFFF">
+      <Stack x:Name="attach_photos" OnClick="attach_photos" Stack.Fill="true" CrossAlign="Center" Gap="4" Padding="0, 6, 0, 6">
+        <Icon Name="Image" Size="24" ForeColor="#2563EB"/>
+        <Label Text="Photos" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="TopCenter"/>
+      </Stack>
+      <Stack x:Name="attach_files" OnClick="attach_files" Stack.Fill="true" CrossAlign="Center" Gap="4" Padding="0, 6, 0, 6">
+        <Icon Name="FileText" Size="24" ForeColor="#2563EB"/>
+        <Label Text="Fichiers" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="TopCenter"/>
+      </Stack>
+      <Stack x:Name="attach_camera" Visible="{Bind attach_camera}" OnClick="attach_camera" Stack.Fill="true" CrossAlign="Center" Gap="4" Padding="0, 6, 0, 6">
+        <Icon Name="Camera" Size="24" ForeColor="#2563EB"/>
+        <Label Text="Appareil photo" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="TopCenter"/>
+      </Stack>
+      <Label x:Name="attach_close" OnClick="attach_close" Text="Fermer" Role="Body" ForeColor="#6B7280" TextAlign="MiddleCenter" Padding="12, 8, 12, 8"/>
     </Stack>
 
     <!-- A refused change -->
@@ -86,6 +109,7 @@
 
     <!-- Composer: the text field and the send button (Enter sends too) -->
     <Stack Direction="LeftToRight" CrossAlign="Center" Gap="8" Padding="8, 6, 8, 10">
+    <IconButton x:Name="attach_toggle" Visible="{Bind attach_available}" OnClick="attach_toggle" Icon="Paperclip" Diameter="40" IconSize="22" IconColor="#5F6368"/>
     <TextField x:Name="composer" Stack.Fill="true" Placeholder="Message" MaxLength="4000" OnKeyDown="send_message"/>
     <Stack x:Name="send_button" OnClick="send_message" CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="48" Height="48">
       <Icon Name="Send" Size="22" ForeColor="#FFFFFF"/>
@@ -120,7 +144,7 @@
           <Stack Direction="LeftToRight" Padding="0, 1, 0, 1">
 
             <!-- Incoming -->
-            <Stack Visible="{Bind is_in}" x:Name="incoming_bubble" OnClick="tap_message" BackColor="{Bind bubble_bg}" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
+            <Stack Visible="{Bind is_in}" x:Name="incoming_bubble" OnClick="tap_message" OnLongPress="hold_message" BackColor="{Bind bubble_bg}" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
               <!-- The sender's name, in a group, above the first message of a run -->
               <Label Visible="{Bind show_sender}" Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind sender_color}" Overflow="Ellipsis" Padding="0, 0, 0, 2"/>
               <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
@@ -138,7 +162,7 @@
             <Stack Stack.Fill="true"/>
 
             <!-- Outgoing (a tap on one that failed sends it again) -->
-            <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="tap_message" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
+            <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="tap_message" OnLongPress="hold_message" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
               <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
               <Stack Visible="{Bind has_image}" Gap="0" Padding="0, 0, 0, 4">
                 <Stack Visible="{Bind img_square}" x:Name="open_image_square" OnClick="open_image" Width="220" Height="220" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
