@@ -13,6 +13,13 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: attachments.** A paperclip in the composer opens a sheet to send photos or videos, any file, or a
+  photo taken with the camera (sealed, uploaded and sent like the web client). Files over 25 MB are refused with a
+  notice. The paperclip only shows where the device has a picker.
+- **Mobile app: long press.** Holding a message opens its actions (react, reply, edit, delete); a tap still works.
+- **Mobile app: notifications.** A new message in a conversation that is not on screen posts a local notification
+  (conversation title and the message's one-line summary); tapping it opens the conversation. Local only: nothing
+  arrives while the app is not running.
 - **Mobile app: offline reading.** The conversation list and the newest messages of the ten conversations opened last
   are kept on the phone (in the OS secure store, so encrypted at rest): the app opens on them and a thread shows its
   messages at once, before the network answers. Signing out erases them.
@@ -58,6 +65,13 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 ### Changed
 - Desktop app built on kubuno-desktop 0.1.9-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer.
+- **Mobile app: reactions are shown as emoji** (👍 2 · ❤️ 1) instead of words, now that the renderer draws colour emoji.
+- **Mobile app: the offline cache moved out of the OS secure store** into the app's private cache directory (it is only
+  a cache, and the OS may empty it); the entries older versions left in the secure store are deleted at sign-in.
+- Mobile client now depends on core's mobile crates through the published `mobile-v0.1.2-alpha` tag (adds the shared
+  platform services). The Android crate declares the Java glue (`has_code`, `KubunoActivity`, `singleTop`,
+  `POST_NOTIFICATIONS`) and `mobile/android/build-apk.sh` builds the APK with it; both take effect from the core tag
+  `mobile-v0.1.3-alpha`.
 - Mobile client now depends on core's mobile crates through the published `mobile-v0.1.1-alpha` tag, so the repository builds on its own.
 - **Desktop: the framework is updated to `desktop-v0.1.7-alpha`, the portable desktop framework.** The
   Windows app now builds against the released portable framework (Canvas v2 paint types, raster renderer by
