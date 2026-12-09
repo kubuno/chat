@@ -29,6 +29,9 @@ number at release time, and CI publishes that section as the GitHub Release note
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed
+- **Desktop: the framework is updated to `desktop-v0.1.7-alpha`, the portable desktop framework.** The
+  Windows app now builds against the released portable framework (Canvas v2 paint types, raster renderer by
+  default). No visible change on Windows.
 
 - **Mobile app: a conversation now opens on its newest message** instead of the oldest, and stays on the newest as
   your own messages are added (scrolling up to read the history is respected). The screens use the shared Kubuno
