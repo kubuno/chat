@@ -19,6 +19,9 @@
                                    failed one is red: a tap on it sends it again)
       text, time                   the bubble's body and its time line (or "Envoi...", or the failure notice)
       show_sender + sender + sender_color   the sender's name above the first message of a run, in a group
+  Attachments: has_image + image_key + img_square / img_landscape / img_portrait (a photo, drawn in the box of its
+  shape; a tap opens the viewer), has_note + media_note (the labelled line of a document, or of a photo not loaded),
+  has_text + text (the message, or an attachment's caption).
   Per message also: has_reply + reply_text (the quote of the message answered), has_reactions + reactions_text ("Pouce 2 · Cœur 1"),
   and the time line reads "modifié · 09:42" once edited. A tap on a sent bubble selects it (tap_message); a tap on a failed
   outgoing one sends it again.
@@ -121,7 +124,13 @@
               <!-- The sender's name, in a group, above the first message of a run -->
               <Label Visible="{Bind show_sender}" Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind sender_color}" Overflow="Ellipsis" Padding="0, 0, 0, 2"/>
               <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
-              <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Stack Visible="{Bind has_image}" Gap="0" Padding="0, 0, 0, 4">
+                <Stack Visible="{Bind img_square}" x:Name="open_image_square" OnClick="open_image" Width="220" Height="220" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+                <Stack Visible="{Bind img_landscape}" x:Name="open_image_landscape" OnClick="open_image" Width="240" Height="180" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+                <Stack Visible="{Bind img_portrait}" x:Name="open_image_portrait" OnClick="open_image" Width="180" Height="240" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+              </Stack>
+              <Label Visible="{Bind has_note}" Text="{Bind media_note}" Role="Body" FontWeight="SemiBold" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Visible="{Bind has_text}" Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
               <Label Visible="{Bind has_reactions}" Text="{Bind reactions_text}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB" Padding="0, 2, 0, 0"/>
               <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
             </Stack>
@@ -131,7 +140,13 @@
             <!-- Outgoing (a tap on one that failed sends it again) -->
             <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="tap_message" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
               <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
-              <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Stack Visible="{Bind has_image}" Gap="0" Padding="0, 0, 0, 4">
+                <Stack Visible="{Bind img_square}" x:Name="open_image_square" OnClick="open_image" Width="220" Height="220" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+                <Stack Visible="{Bind img_landscape}" x:Name="open_image_landscape" OnClick="open_image" Width="240" Height="180" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+                <Stack Visible="{Bind img_portrait}" x:Name="open_image_portrait" OnClick="open_image" Width="180" Height="240" CornerRadius="12" Image="{Bind image_key}" BackColor="#E5E7EB"/>
+              </Stack>
+              <Label Visible="{Bind has_note}" Text="{Bind media_note}" Role="Body" FontWeight="SemiBold" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Visible="{Bind has_text}" Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
               <Label Visible="{Bind has_reactions}" Text="{Bind reactions_text}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind text_color}" Padding="0, 2, 0, 0"/>
               <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
             </Stack>

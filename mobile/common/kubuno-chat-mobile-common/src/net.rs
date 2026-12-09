@@ -92,10 +92,20 @@ pub struct Content {
 /// are for the viewers of a later pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media {
+    /// The module's id of the stored (encrypted) blob.
+    pub media_id: String,
     /// `image`, `video`, `audio`, `file`, `sticker` or `gif`.
     pub kind: String,
     pub name: String,
     pub voice: bool,
+    /// The AES-256-GCM key and IV of the blob, base64url (they travel in the envelope).
+    pub key: String,
+    pub iv: String,
+    pub mime: String,
+    /// The size of the original, in bytes.
+    pub size: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 /// One emoji reaction on a message, with who left it.
@@ -136,7 +146,7 @@ pub struct MessagePage {
 
 impl Media {
     /// How the attachment is worded in a preview or a bubble (no emoji: the font may not carry them).
-    fn label(&self) -> String {
+    pub fn label(&self) -> String {
         match self.kind.as_str() {
             "image" => "Photo".to_string(),
             "video" => "Vidéo".to_string(),
@@ -232,7 +242,7 @@ impl Message {
 
 /// Decode a base64 string, standard or URL-safe alphabet, padded or not (the web client writes URL-safe, unpadded).
 /// `None` for a character outside both alphabets. Leftover bits of an incomplete group are dropped.
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
     for c in s.trim().bytes() {
@@ -263,9 +273,16 @@ fn str_of<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 fn content_of_object(map: &Map<String, Value>) -> Content {
     let text = str_of(map, "text").map(str::to_string);
     let media = map.get("media").and_then(Value::as_object).filter(|m| m.get("media_id").is_some_and(Value::is_string)).map(|m| Media {
+        media_id: str_of(m, "media_id").unwrap_or_default().to_string(),
         kind: str_of(m, "kind").unwrap_or("file").to_string(),
         name: str_of(m, "name").unwrap_or_default().to_string(),
         voice: m.get("voice").and_then(Value::as_bool).unwrap_or(false),
+        key: str_of(m, "key").unwrap_or_default().to_string(),
+        iv: str_of(m, "iv").unwrap_or_default().to_string(),
+        mime: str_of(m, "mime").unwrap_or("application/octet-stream").to_string(),
+        size: m.get("size").and_then(Value::as_u64).unwrap_or(0),
+        width: m.get("width").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()),
+        height: m.get("height").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()),
     });
     let poll = map
         .get("poll")
@@ -289,7 +306,7 @@ pub fn decode_envelope(encoded: &str) -> Content {
 }
 
 /// Encode bytes as base64url (RFC 4648 section 5), without padding: the web client's `b64urlEncode`.
-fn base64url_encode(bytes: &[u8]) -> String {
+pub(crate) fn base64url_encode(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -737,6 +754,99 @@ pub async fn edit_text(api: &ApiClient, message_id: &str, text: &str) -> Result<
 pub async fn delete_message(api: &ApiClient, message_id: &str) -> Result<(), ApiError> {
     api.send(ApiRequest::delete(format!("{MESSAGES}/{message_id}"))).await?;
     Ok(())
+}
+
+// ── Attachments ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The attachment upload and download of the module (`POST /media/upload`, `GET /media/{id}`).
+const MEDIA: &str = "/api/v1/chat/media";
+
+/// The `message_type` of a message carrying `media`: the module's column only takes its historical set, so stickers
+/// and GIFs go out as images (their real kind lives in the envelope), as the web client does.
+pub fn message_type_of(media: &Media) -> &'static str {
+    match media.kind.as_str() {
+        "video" => "video",
+        "audio" => "audio",
+        "file" => "file",
+        _ => "image",
+    }
+}
+
+/// The `encrypted_data` of an attachment message: the caption and the blob's descriptor, key and IV included (they
+/// travel in the envelope, as for the web client).
+pub fn encode_media_envelope(media: &Media, caption: &str) -> String {
+    let mut descriptor = json!({
+        "media_id": media.media_id, "key": media.key, "iv": media.iv, "mime": media.mime, "name": media.name,
+        "size": media.size, "kind": media.kind,
+    });
+    if let Some(map) = descriptor.as_object_mut() {
+        if let Some(w) = media.width {
+            map.insert("width".into(), json!(w));
+        }
+        if let Some(h) = media.height {
+            map.insert("height".into(), json!(h));
+        }
+        if media.voice {
+            map.insert("voice".into(), json!(true));
+        }
+    }
+    base64url_encode(json!({ "text": caption, "media": descriptor }).to_string().as_bytes())
+}
+
+/// The JSON body of an attachment send: the envelope, the nonce, the type and the half of the descriptor the module
+/// needs to authorise the download.
+fn send_media_body(media: &Media, caption: &str, nonce: &str) -> Value {
+    let mut meta = json!({ "media_id": media.media_id, "kind": media.kind, "size": media.size });
+    if let Some(map) = meta.as_object_mut() {
+        if let Some(w) = media.width {
+            map.insert("width".into(), json!(w));
+        }
+        if let Some(h) = media.height {
+            map.insert("height".into(), json!(h));
+        }
+    }
+    json!({
+        "encrypted_data": encode_media_envelope(media, caption),
+        "nonce": nonce,
+        "message_type": message_type_of(media),
+        "media_meta": meta,
+    })
+}
+
+/// The multipart body of an upload: one `file` part holding the (already encrypted) bytes. Returns the body and the
+/// `Content-Type` header value that carries its boundary.
+fn multipart_file(bytes: &[u8], boundary: &str) -> (Vec<u8>, String) {
+    let mut body = Vec::with_capacity(bytes.len() + 256);
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"blob.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (body, format!("multipart/form-data; boundary={boundary}"))
+}
+
+/// Upload an encrypted blob (`POST /media/upload`) and return the module's id for it.
+pub async fn upload_blob(api: &ApiClient, encrypted: &[u8]) -> Result<String, ApiError> {
+    let boundary = format!("kubuno{}", uuid::Uuid::new_v4().simple());
+    let (body, content_type) = multipart_file(encrypted, &boundary);
+    #[derive(Deserialize)]
+    struct Uploaded {
+        media_id: String,
+    }
+    let uploaded: Uploaded = api.send(ApiRequest::post(format!("{MEDIA}/upload")).bytes(body, content_type)).await?.json()?;
+    Ok(uploaded.media_id)
+}
+
+/// Download an encrypted blob (`GET /media/{id}`).
+pub async fn download_blob(api: &ApiClient, media_id: &str) -> Result<Vec<u8>, ApiError> {
+    Ok(api.send(ApiRequest::get(format!("{MEDIA}/{media_id}"))).await?.body)
+}
+
+/// Send an attachment message (`POST /conversations/{id}/messages`): the nonce is the idempotency key as for a text.
+pub async fn send_media(api: &ApiClient, id: &str, media: &Media, caption: &str, nonce: &str) -> Result<Message, ApiError> {
+    let req = ApiRequest::post(format!("{CONVERSATIONS}/{id}/messages")).json(send_media_body(media, caption, nonce)).idempotency_key(nonce);
+    let parsed: SendResponse = api.send(req).await?.json()?;
+    Ok(Message::from(parsed.message))
 }
 
 #[cfg(test)]

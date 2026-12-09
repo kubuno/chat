@@ -50,7 +50,7 @@ impl Seen {
 }
 
 /// `(status, JSON body)` the mock answers with for a request (its method, target and body).
-type Handler = dyn Fn(&Seen) -> (u16, String) + Send + Sync + 'static;
+type Handler = dyn Fn(&Seen) -> (u16, Vec<u8>) + Send + Sync + 'static;
 
 /// A running mock server; it stops when dropped.
 pub struct Mock {
@@ -75,9 +75,17 @@ impl Drop for Mock {
     }
 }
 
-/// Start a mock server on a free local port; `handler` answers a request with `(status, json)`. Authenticated
-/// calls without a bearer token get a 401 before the handler is asked, like the real core.
+/// Start a mock server whose `handler` answers a request with `(status, JSON text)`; see [`serve_bytes`].
 pub fn serve(handler: impl Fn(&Seen) -> (u16, String) + Send + Sync + 'static) -> Mock {
+    serve_bytes(move |req| {
+        let (status, body) = handler(req);
+        (status, body.into_bytes())
+    })
+}
+
+/// Start a mock server on a free local port; `handler` answers a request with `(status, raw body)`. Authenticated
+/// calls without a bearer token get a 401 before the handler is asked, like the real core.
+pub fn serve_bytes(handler: impl Fn(&Seen) -> (u16, Vec<u8>) + Send + Sync + 'static) -> Mock {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind a local port");
     let addr = listener.local_addr().expect("local address");
     let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
@@ -140,7 +148,7 @@ fn handle(mut conn: TcpStream, seen: &Mutex<Vec<Seen>>, handler: &Handler) {
     if let Ok(mut s) = seen.lock() {
         s.push(request.clone());
     }
-    let (status, body) = if bearer { handler(&request) } else { (401, r#"{"error":"UNAUTHORIZED"}"#.to_string()) };
+    let (status, body) = if bearer { handler(&request) } else { (401, br#"{"error":"UNAUTHORIZED"}"#.to_vec()) };
     let reason = match status {
         200 => "OK",
         401 => "Unauthorized",
@@ -148,11 +156,12 @@ fn handle(mut conn: TcpStream, seen: &Mutex<Vec<Seen>>, handler: &Handler) {
         422 => "Unprocessable Entity",
         _ => "Error",
     };
-    let response = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    let _ = conn.write_all(response.as_bytes());
+    let _ = conn.write_all(head.as_bytes());
+    let _ = conn.write_all(&body);
     let _ = conn.flush();
 }
 

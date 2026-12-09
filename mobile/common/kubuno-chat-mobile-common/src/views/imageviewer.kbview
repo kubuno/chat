@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Chat · Photo viewer - a photo of a thread full screen (MediaContent.kt): a back button over a dark backdrop, the photo
+  and its caption. The renderer draws an Image box to cover (centre-cropped) and cannot bind a size, so the photo is in
+  one of three boxes picked from its shape: square, landscape or portrait.
+
+  Data (media.rs publishes it; a flag is "1" or empty): viewer_key (the registered image), viewer_square /
+  viewer_landscape / viewer_portrait, viewer_has_caption + viewer_caption.
+-->
+<Panel xmlns="https://kubuno.com/views" xmlns:x="https://kubuno.com/views/x"
+       Layout="Dock" BackColor="#0B0F14">
+
+  <Stack Dock="Top" Direction="LeftToRight" CrossAlign="Center" Height="56" Padding="4, 0, 4, 0" BackColor="#0B0F14">
+    <IconButton x:Name="close_viewer" OnClick="close_viewer" Icon="ArrowLeft" Diameter="40" IconSize="22" IconColor="#FFFFFF"/>
+  </Stack>
+
+  <Stack Dock="Bottom" Gap="0" BackColor="#0B0F14">
+    <Label Visible="{Bind viewer_has_caption}" Text="{Bind viewer_caption}" Role="Body" ForeColor="#FFFFFF" Overflow="Wrap" Padding="16, 12, 16, 24"/>
+  </Stack>
+
+  <Stack Dock="Fill" CrossAlign="Center" Justify="Center">
+    <Stack Visible="{Bind viewer_square}" Width="360" Height="360" CornerRadius="4" Image="{Bind viewer_key}" BackColor="#1F2937"/>
+    <Stack Visible="{Bind viewer_landscape}" Width="360" Height="270" CornerRadius="4" Image="{Bind viewer_key}" BackColor="#1F2937"/>
+    <Stack Visible="{Bind viewer_portrait}" Width="300" Height="400" CornerRadius="4" Image="{Bind viewer_key}" BackColor="#1F2937"/>
+  </Stack>
+
+</Panel>

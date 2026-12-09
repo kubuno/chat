@@ -22,6 +22,8 @@
 mod actions;
 mod clock;
 mod live;
+mod media;
+pub use media::{send_attachment, Attachment};
 mod net;
 mod newchat;
 #[cfg(test)]
@@ -53,14 +55,17 @@ pub const NEWCHAT: &str = include_str!("views/newchat.kbview");
 pub const ONBOARDING: &str = include_str!("views/onboarding.kbview");
 /// The `you.kbview` screen: the profile tab.
 pub const YOU: &str = include_str!("views/you.kbview");
+/// The `imageviewer.kbview` screen: a photo full screen.
+pub const IMAGEVIEWER: &str = include_str!("views/imageviewer.kbview");
 
 /// Where each wired screen sits in [`VIEWS`].
 const IDX_LIST: usize = 0;
 const IDX_CONVERSATION: usize = 3;
 const IDX_NEWCHAT: usize = 4;
 const IDX_YOU: usize = 6;
+const IDX_VIEWER: usize = 7;
 /// Where the shared sign-in screens start in [`VIEWS`].
-const SIGNIN_FIRST: usize = 7;
+const SIGNIN_FIRST: usize = 8;
 
 /// Every screen: the app's own (the conversation list first; the screens not wired yet stay for the next passes),
 /// then the shared sign-in screens of the core.
@@ -72,6 +77,7 @@ pub const VIEWS: &[&str] = &[
     NEWCHAT,
     ONBOARDING,
     YOU,
+    IMAGEVIEWER,
     kubuno_mobile_signin::SERVER,
     kubuno_mobile_signin::LOGIN,
     kubuno_mobile_signin::TOTP,
@@ -100,6 +106,8 @@ enum Screen {
     Conversation,
     /// The new-discussion screen ([`State::newchat`]).
     NewChat,
+    /// A photo full screen ([`State::viewer`]).
+    Viewer,
     /// The profile tab.
     You,
 }
@@ -184,6 +192,11 @@ struct State {
     /// The new-discussion screen.
     newchat: newchat::NewChat,
 
+    /// Where the download of each photo of the threads seen stands.
+    media: BTreeMap<String, media::Fetch>,
+    /// The photo on the viewer screen.
+    viewer: Option<media::Viewer>,
+
     /// The live socket is connected right now.
     live_up: bool,
     /// The live socket has been connected at least once this session (a drop after that shows the banner).
@@ -234,6 +247,8 @@ impl State {
             members: BTreeMap::new(),
             outbox: Vec::new(),
             newchat: newchat::NewChat::new(),
+            media: BTreeMap::new(),
+            viewer: None,
             live_up: false,
             live_seen: false,
             presence: BTreeMap::new(),
@@ -449,7 +464,7 @@ fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scop
         let show_sender = !mine && t.is_group && run_start;
         let name = s.member_name(&t.id, &m.sender_id).unwrap_or("Participant");
         let has_day = new_day && m.created_ms > 0;
-        out.push(
+        out.push(media::add_row_scope(
             Scope::new()
                 // The date separator that opens a day.
                 .set("has_day", flag(has_day))
@@ -461,7 +476,6 @@ fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scop
                 .set("bubble_bg", bubble_bg)
                 .set("text_color", text_color)
                 .set("time_color", time_color)
-                .set("text", m.body())
                 .set("time", time_line)
                 .set("has_reply", flag(m.reply_to.is_some()))
                 .set("reply_text", m.reply_to.as_deref().map(|id| actions::quote_of(s, t, id)).unwrap_or_default())
@@ -470,7 +484,8 @@ fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scop
                 .set("show_sender", flag(show_sender))
                 .set("sender", name)
                 .set("sender_color", SENDER_COLORS[avatar_slot(&m.sender_id)]),
-        );
+            &media::row(s, m),
+        ));
         previous = Some((m, day));
     }
     out
@@ -497,6 +512,9 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
         .set("account_email", s.account_email.clone());
 
     scope = newchat::add_scope(scope, s);
+    if let Some(v) = &s.viewer {
+        scope = media::add_viewer_scope(scope, v);
+    }
 
     if let Some(t) = &s.thread {
         let subtitle = thread_subtitle(s, t);
@@ -536,6 +554,7 @@ fn view_index() -> usize {
             Screen::Conversation if s.thread.is_some() => IDX_CONVERSATION,
             Screen::Conversation => IDX_LIST,
             Screen::NewChat => IDX_NEWCHAT,
+            Screen::Viewer => IDX_VIEWER,
             Screen::You => IDX_YOU,
         }
     })
@@ -556,6 +575,8 @@ fn on_event(ev: &TapEvent) {
         "load_older" => load_older(),
         "send_message" => send_message(),
         "tap_message" => tap_message(ev.item),
+        "open_image" => media::open_viewer(ev.item),
+        "close_viewer" => media::close_viewer(),
         "react" => actions::react(ev.item),
         "start_reply" => actions::start_reply(),
         "start_edit" => actions::start_edit(),
@@ -737,6 +758,7 @@ fn finish_messages(gen: u64, result: Result<net::MessagePage, ApiError>) {
         acknowledge(&conv_id, newest.as_deref());
     }
     publish();
+    media::fetch_missing();
 }
 
 /// The messages of a freshly loaded page, plus any message already held that the page does not carry (one sent while
@@ -822,6 +844,7 @@ fn finish_older(gen: u64, result: Result<net::MessagePage, ApiError>) {
         }
     }
     publish();
+    media::fetch_missing();
 }
 
 /// Back from the thread to the list; whatever is still on its way for the thread is dropped (a message being sent is
@@ -1054,6 +1077,8 @@ fn begin_sign_in() {
         s.thread_gen = s.thread_gen.wrapping_add(1);
         s.members.clear();
         s.outbox.clear();
+        s.media.clear();
+        s.viewer = None;
         s.newchat = newchat::NewChat::default();
         s.live_up = false;
         s.live_seen = false;

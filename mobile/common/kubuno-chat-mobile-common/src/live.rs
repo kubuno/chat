@@ -185,6 +185,7 @@ pub(crate) fn apply(s: &mut State, ev: Event) -> Effects {
 fn on_event(ev: Event) {
     let fx = STATE.with(|s| apply(&mut s.borrow_mut(), ev));
     publish();
+    crate::media::fetch_missing();
     if fx.reload_list {
         crate::load_list();
     }

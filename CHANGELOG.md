@@ -13,6 +13,10 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: photos in conversations.** Photos sent in a conversation (JPEG and PNG) are downloaded, opened with the
+  key carried by the message and shown in the bubble; a tap opens the photo full screen. Documents, videos, voice
+  messages and photos in other formats show as a labelled line with their size. The sending side (seal, upload,
+  send) is in place for a shell that provides a file or photo picker; no screen offers it yet.
 - **Mobile app: react, reply, edit and delete.** Tap a message in a thread to open its actions: react (Pouce, Cœur, Rire,
   Surpris, Triste, Merci; tap again to take it back), reply (the answer quotes the message), edit your own text
   messages, or delete them for everyone (a second tap confirms). Changes show at once and go back, with a notice,
