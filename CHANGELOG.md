@@ -13,6 +13,11 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: react, reply, edit and delete.** Tap a message in a thread to open its actions: react (Pouce, Cœur, Rire,
+  Surpris, Triste, Merci; tap again to take it back), reply (the answer quotes the message), edit your own text
+  messages, or delete them for everyone (a second tap confirms). Changes show at once and go back, with a notice,
+  if the server refuses them. Reactions are written as words under the bubble because the mobile renderer cannot yet
+  paint colour emoji.
 - **Mobile app: live updates.** The app now keeps the Chat module's realtime socket open: new messages appear in the
   open thread and move the list row (with its unread badge) as they arrive, edits, deletions and reactions change the
   bubble in place, "écrit…" shows in the header while the other person types, a conversation read on another device

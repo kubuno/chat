@@ -19,6 +19,7 @@
 // Clippy on the Android target wrongly reports the (already `const`) thread-local initializers as non-const.
 #![allow(clippy::missing_const_for_thread_local)]
 
+mod actions;
 mod clock;
 mod live;
 mod net;
@@ -104,6 +105,7 @@ enum Screen {
 }
 
 /// The conversation being read. Only that one thread is held: nothing is cached across threads.
+#[derive(Default)]
 struct Thread {
     id: String,
     title: String,
@@ -117,6 +119,14 @@ struct Thread {
     has_more: bool,
     /// An older page is on its way.
     loading_older: bool,
+    /// The message whose actions panel is open.
+    selected: Option<String>,
+    /// What the composer will do on send (a new message, a reply, an edit).
+    compose: actions::Compose,
+    /// The deletion of the selected message waits for its second tap.
+    confirm_delete: bool,
+    /// A refused change (reaction, edit, deletion), shown above the composer until the next action.
+    notice: String,
 }
 
 impl Thread {
@@ -131,6 +141,10 @@ impl Thread {
             status: "Chargement…".into(),
             has_more: false,
             loading_older: false,
+            selected: None,
+            compose: actions::Compose::New,
+            confirm_delete: false,
+            notice: String::new(),
         }
     }
 }
@@ -190,6 +204,8 @@ struct Outgoing {
     text: String,
     created_ms: i64,
     failed: bool,
+    /// The message this one answers.
+    reply_to: Option<String>,
 }
 
 /// Where a bubble stands: confirmed by the module, on its way, or failed.
@@ -399,6 +415,7 @@ fn thread_rows(s: &State, t: &Thread) -> Vec<(Message, SendState)> {
             id: format!("local:{}", o.nonce),
             sender_id: s.me.clone(),
             created_ms: o.created_ms,
+            reply_to: o.reply_to.clone(),
             content: Content { text: Some(o.text.clone()), ..Content::default() },
             ..Message::default()
         };
@@ -420,7 +437,8 @@ fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scop
         let new_day = previous.is_none_or(|(_, d)| d != day);
         // A run is a block of consecutive messages from one sender on one day.
         let run_start = new_day || previous.is_none_or(|(p, _)| p.sender_id != m.sender_id);
-        let time = if m.created_ms > 0 { clock::clock(m.created_ms, off) } else { String::new() };
+        let clock_time = if m.created_ms > 0 { clock::clock(m.created_ms, off) } else { String::new() };
+        let time = if m.edited { format!("modifié · {clock_time}") } else { clock_time };
         let mine = m.sender_id == s.me;
         let (bubble_bg, text_color, time_color, time_line) = match (mine, state) {
             (false, _) => (IN_BG, IN_TEXT, IN_TIME, time),
@@ -445,6 +463,10 @@ fn message_scopes(s: &State, t: &Thread, now_ms: i64, off: OffsetFn) -> Vec<Scop
                 .set("time_color", time_color)
                 .set("text", m.body())
                 .set("time", time_line)
+                .set("has_reply", flag(m.reply_to.is_some()))
+                .set("reply_text", m.reply_to.as_deref().map(|id| actions::quote_of(s, t, id)).unwrap_or_default())
+                .set("has_reactions", flag(!m.reactions.is_empty()))
+                .set("reactions_text", actions::reactions_line(m))
                 .set("show_sender", flag(show_sender))
                 .set("sender", name)
                 .set("sender_color", SENDER_COLORS[avatar_slot(&m.sender_id)]),
@@ -489,6 +511,7 @@ fn build_scope(s: &State, now_ms: i64, off: OffsetFn) -> Scope {
             .set("has_older", flag(t.has_more && !t.messages.is_empty()))
             .set("older_text", if t.loading_older { "Chargement…" } else { "Charger les messages précédents" })
             .list("messages", message_scopes(s, t, now_ms, off));
+        scope = actions::add_scope(scope, s, t);
     }
     scope
 }
@@ -532,7 +555,13 @@ fn on_event(ev: &TapEvent) {
         "back" => close_thread(),
         "load_older" => load_older(),
         "send_message" => send_message(),
-        "retry_send" => retry_send(ev.item),
+        "tap_message" => tap_message(ev.item),
+        "react" => actions::react(ev.item),
+        "start_reply" => actions::start_reply(),
+        "start_edit" => actions::start_edit(),
+        "delete_message" => actions::delete(),
+        "close_actions" => actions::close(),
+        "cancel_compose" => actions::cancel_compose(),
         "refresh_thread" => reload_thread(),
         "refresh_list" => load_list(),
         "show_list" => show_list(),
@@ -812,7 +841,7 @@ fn close_thread() {
 
 /// Queue `text` as a message of conversation `conv_id`, to be sent: trimmed, cut to [`net::TEXT_MAX`], `None` when
 /// nothing is left. The outbox is bounded: when it is full the oldest failed message (else the oldest) makes room.
-fn queue_outgoing(s: &mut State, conv_id: &str, text: &str, nonce: String, now_ms: i64) -> Option<Outgoing> {
+fn queue_outgoing(s: &mut State, conv_id: &str, text: &str, nonce: String, now_ms: i64, reply_to: Option<String>) -> Option<Outgoing> {
     let text: String = text.trim().chars().take(net::TEXT_MAX).collect();
     if text.is_empty() {
         return None;
@@ -821,7 +850,7 @@ fn queue_outgoing(s: &mut State, conv_id: &str, text: &str, nonce: String, now_m
         let drop = s.outbox.iter().position(|o| o.failed).unwrap_or(0);
         s.outbox.remove(drop);
     }
-    let out = Outgoing { conv_id: conv_id.to_string(), nonce, text, created_ms: now_ms, failed: false };
+    let out = Outgoing { conv_id: conv_id.to_string(), nonce, text, created_ms: now_ms, failed: false, reply_to };
     s.outbox.push(out.clone());
     Some(out)
 }
@@ -829,15 +858,29 @@ fn queue_outgoing(s: &mut State, conv_id: &str, text: &str, nonce: String, now_m
 /// Send what is in the composer (Enter, or the send button): the message shows at once, paler, and the call runs on a
 /// worker; its answer makes the bubble final or red. The composer empties and keeps the keyboard for the next one.
 fn send_message() {
+    // An edit in the composer is not a new message.
+    if actions::send_edit() {
+        return;
+    }
     let typed = input_value(COMPOSER).unwrap_or_default();
     // Enter and a tap on the button both drop the focus: take it back so the keyboard stays up for the next message.
     input_focus(COMPOSER);
     let Some(api) = api() else { return };
     let Some(conv_id) = STATE.with(|s| s.borrow().thread.as_ref().map(|t| t.id.clone())) else { return };
-    let queued = STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), &conv_id, &typed, net::new_nonce(), clock::now_ms()));
+    let reply_to = STATE.with(|s| match s.borrow().thread.as_ref().map(|t| t.compose.clone()) {
+        Some(actions::Compose::Reply(id)) => Some(id),
+        _ => None,
+    });
+    let queued = STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), &conv_id, &typed, net::new_nonce(), clock::now_ms(), reply_to));
     let Some(out) = queued else { return };
     log::info!("KUBUNO: sending a message to {conv_id}");
     input_set_value(COMPOSER, "");
+    STATE.with(|s| {
+        if let Some(t) = s.borrow_mut().thread.as_mut() {
+            t.compose = actions::Compose::New;
+            t.notice.clear();
+        }
+    });
     publish();
     // Show it even when the user had scrolled up: the pin to the newest follows from here on.
     scroll_to_end(scroll_area_id(CONVERSATION, THREAD_SCROLL));
@@ -847,7 +890,7 @@ fn send_message() {
 /// Run the send of `out` on a worker and post its outcome back.
 fn dispatch_send(api: ApiClient, out: Outgoing) {
     spawn(async move {
-        let result = net::send_text(&api, &out.conv_id, &out.text, &out.nonce).await;
+        let result = net::send_text(&api, &out.conv_id, &out.text, &out.nonce, out.reply_to.as_deref()).await;
         post_ui(move || finish_send(out.conv_id, out.nonce, result));
     });
 }
@@ -894,11 +937,12 @@ fn finish_send(conv_id: String, nonce: String, result: Result<Message, ApiError>
 
 /// A tap on an outgoing bubble (`item` = its row of the message list): if it is one that failed, send it again. The
 /// unsent messages come after the module's in the list, so a row past the held messages is an outbox entry.
-fn retry_send(item: Option<usize>) {
-    let Some(api) = api() else { return };
-    let Some(out) = STATE.with(|s| take_retry(&mut s.borrow_mut(), item)) else { return };
+fn retry_send(item: Option<usize>) -> bool {
+    let Some(api) = api() else { return false };
+    let Some(out) = STATE.with(|s| take_retry(&mut s.borrow_mut(), item)) else { return false };
     publish();
     dispatch_send(api, out);
+    true
 }
 
 /// The failed message behind row `item` of the open thread's message list, put back on its way (`None` when the row is
@@ -913,6 +957,14 @@ fn take_retry(s: &mut State, item: Option<usize>) -> Option<Outgoing> {
     }
     out.failed = false;
     Some(out.clone())
+}
+
+/// A tap on a bubble: a failed outgoing one is sent again, a sent one opens its actions panel.
+fn tap_message(item: Option<usize>) {
+    if retry_send(item) {
+        return;
+    }
+    actions::select(item);
 }
 
 /// Take the unread marks off the row of conversation `id` (it is being read), returning what they were - `(count,
@@ -1156,6 +1208,7 @@ mod tests {
             status: String::new(),
             has_more: false,
             loading_older: false,
+            ..Thread::default()
         }
     }
 
@@ -1749,7 +1802,7 @@ mod tests {
     }
 
     fn queue(text: &str, nonce: &str) -> Option<Outgoing> {
-        STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), "c1", text, nonce.into(), at("2026-10-19T10:00:00Z")))
+        STATE.with(|s| queue_outgoing(&mut s.borrow_mut(), "c1", text, nonce.into(), at("2026-10-19T10:00:00Z"), None))
     }
 
     fn last_row() -> Scope {
@@ -1842,7 +1895,7 @@ mod tests {
         queue("un", "n1");
         queue("deux", "n2");
         // Another conversation's unsent message must not shift the rows of this thread.
-        STATE.with(|s| s.borrow_mut().outbox.insert(0, Outgoing { conv_id: "other".into(), nonce: "x".into(), text: "ailleurs".into(), created_ms: 1, failed: true }));
+        STATE.with(|s| s.borrow_mut().outbox.insert(0, Outgoing { conv_id: "other".into(), nonce: "x".into(), text: "ailleurs".into(), created_ms: 1, failed: true, reply_to: None }));
 
         finish_send("c1".into(), "n2".into(), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
         let scope = scope();
@@ -1871,7 +1924,7 @@ mod tests {
         listing(vec![conv("c1", "Alice", "2026-10-19T09:42:00Z")]);
         STATE.with(|s| {
             let mut s = s.borrow_mut();
-            s.outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n1".into(), text: "tard".into(), created_ms: 1, failed: false });
+            s.outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n1".into(), text: "tard".into(), created_ms: 1, failed: false, reply_to: None });
         });
         STATE.with(|s| confirm_sent(&mut s.borrow_mut(), "c1", "n1", msg("m1", "me", "2026-10-19T10:00:00Z", "tard")));
         assert!(STATE.with(|s| s.borrow().outbox.is_empty() && s.borrow().thread.is_none()));
@@ -1879,7 +1932,7 @@ mod tests {
         let rows = scope();
         assert_eq!(rows.items("rows").expect("rows")[0].text("preview"), Some("Vous : tard"));
         // A failure after leaving keeps the message for when the conversation is opened again.
-        STATE.with(|s| s.borrow_mut().outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n2".into(), text: "perdu".into(), created_ms: 1, failed: false }));
+        STATE.with(|s| s.borrow_mut().outbox.push(Outgoing { conv_id: "c1".into(), nonce: "n2".into(), text: "perdu".into(), created_ms: 1, failed: false, reply_to: None }));
         finish_send("c1".into(), "n2".into(), Err(ApiError::Network { message: "offline".into(), maybe_sent: false }));
         open_conversation(Some(0));
         assert_eq!(last_row().text("bubble_bg"), Some(FAILED_BG));
@@ -2032,8 +2085,9 @@ mod tests {
     #[test]
     fn the_views_hold_no_zero_or_one_repeater_and_declare_what_the_app_relies_on() {
         let _ui = testing::ui_lock();
-        // The conditionals are Visible flags now: the only Repeater left is the list itself.
-        assert_eq!(CONVERSATION.matches("<Repeater").count(), 1);
+        // The conditionals are Visible flags: the Repeaters are the message list and the panel's reaction chips.
+        assert_eq!(CONVERSATION.matches("<Repeater").count(), 2);
+        assert!(CONVERSATION.contains(r#"<Repeater Items="sel_reactions">"#));
         assert!(CONVERSATION.contains(r#"<Repeater Items="messages">"#));
         assert_eq!(CONVERSATIONLIST.matches("<Repeater").count(), 1);
         assert!(CONVERSATIONLIST.contains(r#"<Repeater Items="rows">"#));
@@ -2041,7 +2095,7 @@ mod tests {
         assert!(CONVERSATION.contains(&format!(r#"x:Name="{COMPOSER}""#)));
         assert!(CONVERSATION.contains(&format!(r#"MaxLength="{}""#, net::TEXT_MAX)));
         assert!(CONVERSATION.contains(&format!(r#"<ScrollArea x:Name="{THREAD_SCROLL}" Dock="Fill" Anchor="End">"#)));
-        for handler in [r#"OnKeyDown="send_message""#, r#"OnClick="send_message""#, r#"OnClick="retry_send""#] {
+        for handler in [r#"OnKeyDown="send_message""#, r#"OnClick="send_message""#, r#"OnClick="tap_message""#] {
             assert!(CONVERSATION.contains(handler), "{handler}");
         }
     }

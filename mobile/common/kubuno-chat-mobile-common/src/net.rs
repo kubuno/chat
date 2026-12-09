@@ -548,19 +548,23 @@ pub async fn list_messages(api: &ApiClient, id: &str, before: Option<&str>) -> R
 /// The request that sends `text` to a conversation (`POST /conversations/{id}/messages`): the envelope and the nonce.
 /// The nonce doubles as the `Idempotency-Key`, so the transport may replay the request after a transient failure (the
 /// module answers a repeated nonce with the message it already holds, never a second one).
-fn send_request(id: &str, text: &str, nonce: &str) -> ApiRequest {
-    ApiRequest::post(format!("{CONVERSATIONS}/{id}/messages")).json(send_body(text, nonce)).idempotency_key(nonce)
+fn send_request(id: &str, text: &str, nonce: &str, reply_to: Option<&str>) -> ApiRequest {
+    ApiRequest::post(format!("{CONVERSATIONS}/{id}/messages")).json(send_body(text, nonce, reply_to)).idempotency_key(nonce)
 }
 
 /// The JSON body of a text send (`message_type` is left out: the module defaults it to `text`).
-fn send_body(text: &str, nonce: &str) -> Value {
-    json!({ "encrypted_data": encode_text_envelope(text), "nonce": nonce })
+fn send_body(text: &str, nonce: &str, reply_to: Option<&str>) -> Value {
+    let mut body = json!({ "encrypted_data": encode_text_envelope(text), "nonce": nonce });
+    if let (Some(reply_to), Some(map)) = (reply_to, body.as_object_mut()) {
+        map.insert("reply_to_id".to_string(), Value::String(reply_to.to_string()));
+    }
+    body
 }
 
 /// Send a text message (`POST /conversations/{id}/messages`) and return the message as the module stored it. `nonce`
-/// comes from [`new_nonce`]; sending the same nonce again (a retry) returns the same message.
-pub async fn send_text(api: &ApiClient, id: &str, text: &str, nonce: &str) -> Result<Message, ApiError> {
-    let parsed: SendResponse = api.send(send_request(id, text, nonce)).await?.json()?;
+/// comes from [`new_nonce`]; sending the same nonce again (a retry) returns the same message. `reply_to` is the message answered.
+pub async fn send_text(api: &ApiClient, id: &str, text: &str, nonce: &str, reply_to: Option<&str>) -> Result<Message, ApiError> {
+    let parsed: SendResponse = api.send(send_request(id, text, nonce, reply_to)).await?.json()?;
     Ok(Message::from(parsed.message))
 }
 
@@ -675,6 +679,64 @@ pub async fn create_group(api: &ApiClient, name: &str, member_ids: &[String]) ->
     let req = ApiRequest::post(CONVERSATIONS).json(create_group_body(name, member_ids));
     let parsed: CreatedResponse = api.send(req).await?.json()?;
     Ok(parsed.conversation.id)
+}
+
+// ── Acting on a message ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// The message endpoints, under the Chat module's base path.
+const MESSAGES: &str = "/api/v1/chat/messages";
+
+/// Percent-encode `s` for a URL path segment (everything but the unreserved characters, byte by byte): an emoji is
+/// a path segment of the reaction removal.
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The request that adds one's `emoji` reaction to a message (`POST /messages/{id}/reactions`).
+fn add_reaction_request(message_id: &str, emoji: &str) -> ApiRequest {
+    ApiRequest::post(format!("{MESSAGES}/{message_id}/reactions")).json(json!({ "emoji": emoji }))
+}
+
+/// The request that takes one's `emoji` reaction back (`DELETE /messages/{id}/reactions/{emoji}`).
+fn remove_reaction_request(message_id: &str, emoji: &str) -> ApiRequest {
+    ApiRequest::delete(format!("{MESSAGES}/{message_id}/reactions/{}", percent_encode(emoji)))
+}
+
+/// React to a message.
+pub async fn add_reaction(api: &ApiClient, message_id: &str, emoji: &str) -> Result<(), ApiError> {
+    api.send(add_reaction_request(message_id, emoji)).await?;
+    Ok(())
+}
+
+/// Take a reaction back.
+pub async fn remove_reaction(api: &ApiClient, message_id: &str, emoji: &str) -> Result<(), ApiError> {
+    api.send(remove_reaction_request(message_id, emoji)).await?;
+    Ok(())
+}
+
+/// The request that replaces the text of one's message (`PATCH /messages/{id}`): a new envelope and a new nonce.
+fn edit_request(message_id: &str, text: &str, nonce: &str) -> ApiRequest {
+    ApiRequest::patch(format!("{MESSAGES}/{message_id}")).json(json!({ "encrypted_data": encode_text_envelope(text), "nonce": nonce }))
+}
+
+/// Edit the text of one's own message and return the message as the module stored it.
+pub async fn edit_text(api: &ApiClient, message_id: &str, text: &str) -> Result<Message, ApiError> {
+    let parsed: SendResponse = api.send(edit_request(message_id, text, &new_nonce())).await?.json()?;
+    Ok(Message::from(parsed.message))
+}
+
+/// Delete one's message for everyone (`DELETE /messages/{id}`): the module keeps a tombstone.
+pub async fn delete_message(api: &ApiClient, message_id: &str) -> Result<(), ApiError> {
+    api.send(ApiRequest::delete(format!("{MESSAGES}/{message_id}"))).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -923,14 +985,14 @@ mod tests {
 
     #[test]
     fn a_send_posts_the_envelope_and_the_nonce_to_the_conversation() {
-        let req = send_request("c1", "Bonjour", "n-1");
+        let req = send_request("c1", "Bonjour", "n-1", None);
         assert_eq!(req.method, kubuno_mobile_account::Method::POST);
         assert_eq!(req.path, "/api/v1/chat/conversations/c1/messages");
         assert!(req.authenticated && req.query.is_empty());
         assert_eq!(req.idempotency_key.as_deref(), Some("n-1"), "the nonce is the idempotency key, so a transient failure may be replayed");
         assert!(req.is_replayable());
         // The wire body, as the module's `SendMessageDto` reads it: the envelope and the nonce (no message_type).
-        let body = send_body("Bonjour", "n-1");
+        let body = send_body("Bonjour", "n-1", None);
         assert_eq!(body["nonce"], "n-1");
         assert_eq!(body["encrypted_data"], encode_text_envelope("Bonjour"));
         assert_eq!(body.as_object().map(Map::len), Some(2));
@@ -1042,5 +1104,69 @@ mod tests {
         assert!(seen.iter().all(|s| s.bearer && s.device_key));
         assert_eq!(seen[1].json()["target_user"], "u2");
         assert_eq!(seen[2].json()["member_ids"], json!(["u2"]));
+    }
+
+    // ── Acting on a message ───────────────────────────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn an_emoji_is_percent_encoded_in_a_path() {
+        assert_eq!(percent_encode("abc-._~9"), "abc-._~9");
+        assert_eq!(percent_encode("👍"), "%F0%9F%91%8D");
+        assert_eq!(percent_encode("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn a_reply_names_the_message_it_answers() {
+        let body = send_body("Oui", "n-1", Some("m-7"));
+        assert_eq!(body["reply_to_id"], "m-7");
+        assert_eq!(send_body("Oui", "n-1", None).as_object().map(Map::len), Some(2));
+    }
+
+    #[test]
+    fn reactions_edits_and_deletions_hit_the_module_routes() {
+        let add = add_reaction_request("m1", "👍");
+        assert_eq!((add.method.clone(), add.path.as_str()), (kubuno_mobile_account::Method::POST, "/api/v1/chat/messages/m1/reactions"));
+        assert!(format!("{:?}", add.body).contains("emoji"));
+        let remove = remove_reaction_request("m1", "❤️");
+        assert_eq!(remove.method, kubuno_mobile_account::Method::DELETE);
+        assert_eq!(remove.path, "/api/v1/chat/messages/m1/reactions/%E2%9D%A4%EF%B8%8F");
+        let edit = edit_request("m1", "Corrigé", "n-9");
+        assert_eq!((edit.method.clone(), edit.path.as_str()), (kubuno_mobile_account::Method::PATCH, "/api/v1/chat/messages/m1"));
+        assert!(format!("{:?}", edit.body).contains(&encode_text_envelope("Corrigé")));
+    }
+
+    #[test]
+    fn the_message_calls_go_through_the_real_client() {
+        use crate::testing::{block_on, serve, test_session};
+        let _ui = crate::testing::ui_lock();
+        let stored = format!(
+            r#"{{ "message": {{ "id": "m1", "conversation_id": "c1", "sender_id": "me", "encrypted_data": "{}", "message_type": "text",
+                  "edited_at": "2026-10-20T08:20:00Z", "created_at": "2026-10-20T08:15:30Z" }} }}"#,
+            encode_text_envelope("Corrigé")
+        );
+        let mock = serve(move |req| match (req.method.as_str(), req.path()) {
+            ("PATCH", "/api/v1/chat/messages/m1") => (200, stored.clone()),
+            ("POST", "/api/v1/chat/messages/m1/reactions") | ("DELETE", _) => (200, r#"{ "ok": true }"#.into()),
+            ("POST", "/api/v1/chat/conversations/c1/messages") => (200, r#"{ "message": { "id": "m2", "sender_id": "me", "created_at": "2026-10-20T08:16:00Z" } }"#.into()),
+            _ => (404, "{}".into()),
+        });
+        let api = test_session(&mock.base).api;
+        let results = block_on(async move {
+            let edited = edit_text(&api, "m1", "Corrigé").await;
+            let added = add_reaction(&api, "m1", "👍").await;
+            let removed = remove_reaction(&api, "m1", "👍").await;
+            let deleted = delete_message(&api, "m1").await;
+            let reply = send_text(&api, "c1", "Oui", "n-1", Some("m1")).await;
+            (edited, added, removed, deleted, reply)
+        });
+        let edited = results.0.expect("edit");
+        assert_eq!((edited.body().as_str(), edited.edited), ("Corrigé", true));
+        assert!(results.1.is_ok() && results.2.is_ok() && results.3.is_ok());
+        assert!(results.4.is_ok());
+        let seen = mock.seen();
+        assert_eq!(seen[2].target, "/api/v1/chat/messages/m1/reactions/%F0%9F%91%8D");
+        assert_eq!(seen[3].method, "DELETE");
+        assert_eq!(seen[4].json()["reply_to_id"], "m1");
+        assert!(seen.iter().all(|s| s.bearer));
     }
 }

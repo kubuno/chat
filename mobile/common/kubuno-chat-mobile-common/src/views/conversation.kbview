@@ -19,6 +19,12 @@
                                    failed one is red: a tap on it sends it again)
       text, time                   the bubble's body and its time line (or "Envoi...", or the failure notice)
       show_sender + sender + sender_color   the sender's name above the first message of a run, in a group
+  Per message also: has_reply + reply_text (the quote of the message answered), has_reactions + reactions_text ("Pouce 2 · Cœur 1"),
+  and the time line reads "modifié · 09:42" once edited. A tap on a sent bubble selects it (tap_message); a tap on a failed
+  outgoing one sends it again.
+  Actions panel (above the composer): sel_open, sel_reactions (name, bg, fg: one chip each, tap = react), sel_can_edit,
+  sel_can_delete + sel_delete_label. Reply / edit bar: compose_bar + compose_label + compose_quote. thread_has_notice +
+  thread_notice: a refused change.
   The composer is a TextField (Enter or the send button sends; the engine edits it, lib.rs reads it). The call
   actions are not wired yet: calls and presence come later.
 -->
@@ -45,11 +51,42 @@
     <Separator/>
   </Stack>
 
-  <!-- Composer: the text field and the send button (Enter sends too) -->
-  <Stack Dock="Bottom" Direction="LeftToRight" CrossAlign="Center" Gap="8" Padding="8, 6, 8, 10" BackColor="#EFF4F8">
+  <!-- Bottom area: the actions panel, the reply / edit bar, a notice and the composer (one docked element, always there) -->
+  <Stack Dock="Bottom" Gap="0" BackColor="#EFF4F8">
+
+    <!-- Actions on the selected message -->
+    <Stack Visible="{Bind sel_open}" Gap="6" Padding="10, 8, 10, 8" BackColor="#FFFFFF">
+      <Stack Direction="LeftToRight" Gap="6">
+        <Repeater Items="sel_reactions">
+          <Label x:Name="react" OnClick="react" Stack.Fill="true" Text="{Bind name}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind fg}" BackColor="{Bind bg}" CornerRadius="9999" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        </Repeater>
+      </Stack>
+      <Stack Direction="LeftToRight" Gap="4">
+        <Label x:Name="reply_action" OnClick="start_reply" Stack.Fill="true" Text="Répondre" Role="Body" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="edit_action" Visible="{Bind sel_can_edit}" OnClick="start_edit" Stack.Fill="true" Text="Modifier" Role="Body" FontWeight="SemiBold" ForeColor="#2563EB" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="delete_action" Visible="{Bind sel_can_delete}" OnClick="delete_message" Stack.Fill="true" Text="{Bind sel_delete_label}" Role="Body" FontWeight="SemiBold" ForeColor="#D93025" TextAlign="MiddleCenter" Padding="0, 8, 0, 8"/>
+        <Label x:Name="close_actions" OnClick="close_actions" Text="Fermer" Role="Body" ForeColor="#6B7280" TextAlign="MiddleCenter" Padding="12, 8, 12, 8"/>
+      </Stack>
+    </Stack>
+
+    <!-- A refused change -->
+    <Label Visible="{Bind thread_has_notice}" Text="{Bind thread_notice}" Role="Caption" ForeColor="#B91C1C" BackColor="#FEE2E2" TextAlign="TopCenter" Padding="8, 6, 8, 6"/>
+
+    <!-- Replying to / editing a message -->
+    <Stack Visible="{Bind compose_bar}" Direction="LeftToRight" CrossAlign="Center" Gap="8" Padding="12, 6, 4, 6" BackColor="#FFFFFF">
+      <Stack Stack.Fill="true" Gap="0">
+        <Label Text="{Bind compose_label}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB"/>
+        <Label Text="{Bind compose_quote}" Role="Caption" ForeColor="#6B7280" Overflow="Ellipsis"/>
+      </Stack>
+      <IconButton x:Name="cancel_compose" OnClick="cancel_compose" Icon="X" Diameter="36" IconSize="18" IconColor="#5F6368"/>
+    </Stack>
+
+    <!-- Composer: the text field and the send button (Enter sends too) -->
+    <Stack Direction="LeftToRight" CrossAlign="Center" Gap="8" Padding="8, 6, 8, 10">
     <TextField x:Name="composer" Stack.Fill="true" Placeholder="Message" MaxLength="4000" OnKeyDown="send_message"/>
     <Stack x:Name="send_button" OnClick="send_message" CrossAlign="Center" Justify="Center" BackColor="#2563EB" CornerRadius="9999" Width="48" Height="48">
       <Icon Name="Send" Size="22" ForeColor="#FFFFFF"/>
+    </Stack>
     </Stack>
   </Stack>
 
@@ -80,18 +117,22 @@
           <Stack Direction="LeftToRight" Padding="0, 1, 0, 1">
 
             <!-- Incoming -->
-            <Stack Visible="{Bind is_in}" BackColor="{Bind bubble_bg}" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
+            <Stack Visible="{Bind is_in}" x:Name="incoming_bubble" OnClick="tap_message" BackColor="{Bind bubble_bg}" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="16" Padding="12, 7, 12, 7" Margin="0, 0, 48, 0">
               <!-- The sender's name, in a group, above the first message of a run -->
               <Label Visible="{Bind show_sender}" Text="{Bind sender}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind sender_color}" Overflow="Ellipsis" Padding="0, 0, 0, 2"/>
+              <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
               <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Visible="{Bind has_reactions}" Text="{Bind reactions_text}" Role="Caption" FontWeight="SemiBold" ForeColor="#2563EB" Padding="0, 2, 0, 0"/>
               <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
             </Stack>
 
             <Stack Stack.Fill="true"/>
 
             <!-- Outgoing (a tap on one that failed sends it again) -->
-            <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="retry_send" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
+            <Stack x:Name="outgoing_bubble" Visible="{Bind is_out}" OnClick="tap_message" BackColor="{Bind bubble_bg}" CornerRadius="16" Padding="12, 7, 12, 7" Margin="48, 0, 0, 0">
+              <Label Visible="{Bind has_reply}" Text="{Bind reply_text}" Role="Caption" ForeColor="{Bind time_color}" Overflow="Ellipsis" Padding="0, 0, 0, 4"/>
               <Label Text="{Bind text}" Role="Body" ForeColor="{Bind text_color}" Overflow="Wrap"/>
+              <Label Visible="{Bind has_reactions}" Text="{Bind reactions_text}" Role="Caption" FontWeight="SemiBold" ForeColor="{Bind text_color}" Padding="0, 2, 0, 0"/>
               <Label Text="{Bind time}" Role="Caption" ForeColor="{Bind time_color}" TextAlign="TopRight" Padding="0, 2, 0, 0"/>
             </Stack>
 

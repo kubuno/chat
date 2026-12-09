@@ -418,7 +418,7 @@ mod tests {
         let _ui = testing::ui_lock();
         state(true);
         STATE.with(|s| {
-            s.borrow_mut().outbox.push(crate::Outgoing { conv_id: "c1".into(), nonce: "n7".into(), text: "Coucou".into(), created_ms: 5, failed: false });
+            s.borrow_mut().outbox.push(crate::Outgoing { conv_id: "c1".into(), nonce: "n7".into(), text: "Coucou".into(), created_ms: 5, failed: false, reply_to: None });
         });
         apply_frame(&frame("new_message", &format!(r#"{{ "message": {} }}"#, message_json("m7", "me", "Coucou", "n7"))));
         STATE.with(|s| {
