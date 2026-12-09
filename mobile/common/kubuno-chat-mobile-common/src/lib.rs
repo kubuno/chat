@@ -20,6 +20,7 @@
 #![allow(clippy::missing_const_for_thread_local)]
 
 mod actions;
+mod cache;
 mod clock;
 mod live;
 mod media;
@@ -639,12 +640,15 @@ fn finish_list(gen: u64, result: Result<Vec<Conversation>, ApiError>) {
         return; // a newer load (or a sign-out) superseded this one
     }
     match result {
-        Ok(rows) => STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            log::info!("KUBUNO: conversations loaded: {}", rows.len());
-            s.conversations = rows;
-            s.list_status = if visible(&s.conversations).is_empty() { "Aucune discussion pour le moment.".into() } else { String::new() };
-        }),
+        Ok(rows) => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                log::info!("KUBUNO: conversations loaded: {}", rows.len());
+                s.conversations = rows;
+                s.list_status = if visible(&s.conversations).is_empty() { "Aucune discussion pour le moment.".into() } else { String::new() };
+            });
+            cache::persist_list();
+        }
         Err(e) if session_expired(&e) => return begin_sign_in(),
         Err(e) => {
             log::warn!("KUBUNO: conversations failed: {e}");
@@ -693,6 +697,14 @@ fn open_thread(thread: Thread) {
     let id = thread.id.clone();
     if let Some(peer) = thread.peer.clone() {
         presence::fetch(&peer);
+    }
+    // What was kept last time shows at once, while the network catches up.
+    let mut thread = thread;
+    if thread.messages.is_empty() {
+        if let Some(kept) = cache::restore_thread(&id) {
+            thread.messages = kept;
+            thread.status.clear();
+        }
     }
     let gen = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -778,6 +790,7 @@ fn finish_messages(gen: u64, result: Result<net::MessagePage, ApiError>) {
     if let Some((conv_id, newest)) = read_up_to {
         acknowledge(&conv_id, newest.as_deref());
     }
+    cache::persist_thread();
     publish();
     media::fetch_missing();
 }
@@ -1124,6 +1137,7 @@ fn signed_in(session: Session) {
         s.screen = Screen::List;
         s.conversations.clear();
         s.thread = None;
+        cache::restore_list(&mut s);
     });
     if let Some(session) = STATE.with(|s| s.borrow().session.clone()) {
         live::start(session);
@@ -1163,6 +1177,9 @@ fn refresh_profile() {
 /// Sign out: close the server session (best effort), forget the account here, back to the sign-in screens.
 fn sign_out() {
     let Some(session) = STATE.with(|s| s.borrow_mut().session.take()) else { return begin_sign_in() };
+    if let Some(account) = cache::account_of_session(&session) {
+        cache::clear(platform_store().as_ref(), &account);
+    }
     spawn(async move {
         let result = session.sign_out(platform_store()).await;
         post_ui(move || {

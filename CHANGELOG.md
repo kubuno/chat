@@ -13,6 +13,9 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added
+- **Mobile app: offline reading.** The conversation list and the newest messages of the ten conversations opened last
+  are kept on the phone (in the OS secure store, so encrypted at rest): the app opens on them and a thread shows its
+  messages at once, before the network answers. Signing out erases them.
 - **Mobile app: presence.** A direct conversation shows the other person's status under their name (En ligne,
   Absent, Ne pas déranger, Hors ligne) and the list marks the people who are online, away or in do-not-disturb with a
   coloured dot; both follow the live updates. The "Vous" tab sets your own status.

@@ -17,7 +17,7 @@
 //! grows a real protocol.
 
 use kubuno_mobile_account::{ApiClient, ApiError, ApiRequest};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::clock::parse_rfc3339_ms;
@@ -38,7 +38,7 @@ pub const DELETED_TEXT: &str = "Ce message a été supprimé";
 // ── Records the screens bind to ───────────────────────────────────────────────────────────────────────────────────
 
 /// The newest message of a conversation, as its row previews it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LastMessage {
     pub sender_id: String,
     /// One line, already worded (`"Photo"`, `"Sondage : …"`, the text itself, the deleted notice).
@@ -46,7 +46,7 @@ pub struct LastMessage {
 }
 
 /// One row of the conversation list.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Conversation {
     pub id: String,
     /// The other person of a direct conversation.
@@ -80,7 +80,7 @@ pub struct Member {
 }
 
 /// What a message holds once its envelope is opened.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Content {
     pub text: Option<String>,
     pub media: Option<Media>,
@@ -92,7 +92,7 @@ pub struct Content {
 
 /// The descriptor of an attachment. Only the kind and the name are read here: the bytes (and the key that opens them)
 /// are for the viewers of a later pass.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Media {
     /// The module's id of the stored (encrypted) blob.
     pub media_id: String,
@@ -111,7 +111,7 @@ pub struct Media {
 }
 
 /// One emoji reaction on a message, with who left it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reaction {
     pub emoji: String,
     /// The user ids, in the order the module sent them.
@@ -119,7 +119,7 @@ pub struct Reaction {
 }
 
 /// One message of a thread.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub id: String,
     pub conversation_id: String,
