@@ -64,7 +64,7 @@ number at release time, and CI publishes that section as the GitHub Release note
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed
-- Desktop app built on kubuno-desktop 0.1.9-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer.
+- Desktop app built on kubuno-desktop 0.1.10-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer. The splash screen is centred on the screen.
 - **Mobile app: reactions are shown as emoji** (👍 2 · ❤️ 1) instead of words, now that the renderer draws colour emoji.
 - **Mobile app: the offline cache moved out of the OS secure store** into the app's private cache directory (it is only
   a cache, and the OS may empty it); the entries older versions left in the secure store are deleted at sign-in.
