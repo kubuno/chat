@@ -1,0 +1,23 @@
+[package]
+name        = "kubuno-chat-desktop-common"
+description = "Kubuno Chat, the portable app: the conversation and message model, the chat state, the offline sample, the /api/v1/chat client with its realtime WebSocket, the localised labels, the platform extension points and a text user interface. Framework- and OS-free so it builds for any target and its logic is unit-tested without a window; the Win32 user interface lives in desktop/windows."
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+
+# Portable on purpose: no `windows` crate, no UI framework. The native user interfaces live in the OS folders
+# (desktop/windows: the Win32 window painted through the framework's Graphics). The server calls borrow access
+# tokens from the Kubuno desktop shell's token broker and never hold a password or a refresh token.
+[dependencies]
+# The HTTP client to the Kubuno core (`account_get_json`/`account_post_json`) with access tokens borrowed from the
+# shell's broker.
+kubuno-desktop-sync.workspace = true
+serde_json.workspace = true
+tracing.workspace    = true
+# Decodes the message envelope (base64url JSON `{text,...}`), the web's format.
+base64      = "0.22"
+# The error type kubuno-sync's API returns, propagated through the fetch layer.
+anyhow      = "1"
+# The realtime WebSocket to /api/v1/chat/ws (blocking, rustls - same as the sync engine's live channel).
+tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }

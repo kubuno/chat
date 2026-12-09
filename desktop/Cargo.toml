@@ -1,0 +1,44 @@
+# Kubuno Chat - the native desktop app. ONE Cargo workspace for every operating system, independent of the module
+# server's (../server/Cargo.toml):
+#
+#   common/   the portable app: the conversation and message model, the chat state, the offline sample, the
+#             /api/v1/chat client with its realtime WebSocket, the localised labels, the platform extension
+#             points (traits with portable defaults) and a text user interface.
+#   windows/  only what Windows does differently: the Win32 window (the .kbview views, the conversation list, the
+#             message thread), the `kubuno://` hand-off and the `kubuno-chat.exe` entry point.
+#   linux/, macos/  thin entry points running the common app with the portable defaults and its text interface.
+#
+# The Kubuno desktop framework (kubuno-desktop, its views, controls and UI) and the common crates (account, sync)
+# come from the core repository (desktop/) by git tag, never by path: the app builds from this repository alone,
+# and links the framework statically. At run time it depends on Kubuno Desktop only as a service (the
+# account/token broker on the named pipe). The Windows-only crate is built on Windows only (CI selects packages
+# per OS).
+[workspace]
+resolver = "2"
+members  = [
+    "common/kubuno-chat-desktop-common",
+    "windows/kubuno-chat-desktop",
+    "linux/kubuno-chat-desktop-linux",
+    "macos/kubuno-chat-desktop-macos",
+]
+
+[workspace.package]
+version    = "0.1.0-alpha"
+edition    = "2021"
+license    = "AGPL-3.0-or-later"
+repository = "https://github.com/kubuno/chat"
+
+[workspace.dependencies]
+# The portable app: model, state, sample data, the chat API client, platform extension points.
+kubuno-chat-desktop-common = { path = "common/kubuno-chat-desktop-common" }
+
+# One tag of the core repository pins every framework and common crate (core desktop/README.md,
+# "Versions and tags"). Bump them together.
+kubuno-desktop                = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.10-alpha" }
+kubuno-desktop-shell-controls = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.10-alpha" }
+kubuno-desktop-header-data    = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.10-alpha" }
+kubuno-desktop-sync           = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.10-alpha" }
+kubuno-desktop-account        = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.10-alpha" }
+
+serde_json = "1"
+tracing    = "0.1"

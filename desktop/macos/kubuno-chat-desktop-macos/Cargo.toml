@@ -1,0 +1,16 @@
+[package]
+name        = "kubuno-chat-desktop-macos"
+description = "Kubuno Chat for macOS: the entry point running the app of desktop/common with the portable platform and its text interface (no macOS-specific override yet)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The Linux/macOS binaries share a name distinct from the Windows `kubuno-chat`, so `--bin kubuno-chat` stays
+# unambiguous (the Windows exe) and VS/CI build each one per package, like Drive's `kubuno-drive-desktop`.
+[[bin]]
+name = "kubuno-chat-desktop"
+path = "src/main.rs"
+
+[dependencies]
+# The portable app: model, chat state, sample data, the chat API client, platform extension points.
+kubuno-chat-desktop-common.workspace = true

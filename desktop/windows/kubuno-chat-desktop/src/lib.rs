@@ -11,9 +11,9 @@
 //! - `views/` - the top-level view: the window;
 //! - `pages/` - the panes the window shows and the item template of the conversation list;
 //! - `controls/` - the custom-drawn controls (`MessageThread`);
-//! - `model/` - the state (pure) and `view_model` (what the views show, pure);
-//! - `services/` - `api`, the HTTP/WebSocket client, on background threads;
-//! - `platform/` - `protocol`, the `kubuno://` hand-off and the single instance;
+//! - `model/` - the state (portable, in `desktop/common`, re-exported) and `view_model` (what the views show, pure);
+//! - `services/` - `api`, the HTTP/WebSocket client (portable, in `desktop/common`), on background threads;
+//! - `platform/` - `protocol`, the `kubuno://` hand-off and the single instance, and the label registration;
 //! - `resources/` - the strings and icons (`resources.kbres`, `resources.fr.kbres`).
 
 pub mod controls;

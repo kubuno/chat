@@ -1507,20 +1507,42 @@ dependencies = [
 name = "kubuno-chat-desktop"
 version = "0.1.0-alpha"
 dependencies = [
- "anyhow",
- "base64",
  "embed-manifest",
+ "kubuno-chat-desktop-common",
  "kubuno-desktop",
  "kubuno-desktop-account",
  "kubuno-desktop-header-data",
  "kubuno-desktop-shell-controls",
  "kubuno-desktop-sync",
- "serde",
- "serde_json",
- "tungstenite",
  "windows",
  "winreg",
  "winresource",
+]
+
+[[package]]
+name = "kubuno-chat-desktop-common"
+version = "0.1.0-alpha"
+dependencies = [
+ "anyhow",
+ "base64",
+ "kubuno-desktop-sync",
+ "serde_json",
+ "tracing",
+ "tungstenite",
+]
+
+[[package]]
+name = "kubuno-chat-desktop-linux"
+version = "0.1.0-alpha"
+dependencies = [
+ "kubuno-chat-desktop-common",
+]
+
+[[package]]
+name = "kubuno-chat-desktop-macos"
+version = "0.1.0-alpha"
+dependencies = [
+ "kubuno-chat-desktop-common",
 ]
 
 [[package]]

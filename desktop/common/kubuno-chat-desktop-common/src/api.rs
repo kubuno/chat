@@ -15,11 +15,10 @@
 //! Forms' `BeginInvoke`) - the closure runs on the UI thread at the next frame.
 
 use base64::Engine;
-use kubuno_desktop::tracing;
 use serde_json::Value;
 
+use crate::labels;
 use crate::model::{Conversation, Message, Status};
-use crate::Resources;
 
 /// Where a background API thread hands its results: the window posts them to its UI
 /// thread, a test collects them.
@@ -278,7 +277,7 @@ fn summary_to_conv(r: &Value, me: Option<&str>, today: i64) -> Option<Conversati
         .map(|m| {
             let mine = me.is_some() && m.get("sender_id").and_then(|x| x.as_str()) == me;
             let body = preview(m);
-            if mine { format!("{}{body}", Resources::you_prefix()) } else { body }
+            if mine { format!("{}{body}", labels::current().you_prefix) } else { body }
         })
         .unwrap_or_default();
     let ts = last.and_then(|m| m.get("created_at")).or_else(|| conv.get("updated_at")).and_then(|x| x.as_str()).unwrap_or("");
@@ -416,7 +415,7 @@ pub fn list_time(ts: &str, today: i64) -> String {
     let Some((msg_days, y, m, d)) = days_of(ts) else { return String::new() };
     match today - msg_days {
         0 => hhmm(ts),
-        1 => Resources::yesterday().to_string(),
+        1 => labels::current().yesterday,
         2..=6 => WEEKDAYS[weekday(msg_days)].into(),
         _ => format!("{d:02}/{m:02}/{y}"),
     }
@@ -427,8 +426,8 @@ pub fn list_time(ts: &str, today: i64) -> String {
 pub fn day_label(ts: &str, today: i64) -> String {
     let Some((msg_days, y, m, d)) = days_of(ts) else { return String::new() };
     match today - msg_days {
-        0 => Resources::today().to_string(),
-        1 => Resources::yesterday().to_string(),
+        0 => labels::current().today,
+        1 => labels::current().yesterday,
         2..=6 => format!("{} {d:02}/{m:02}", WEEKDAYS[weekday(msg_days)]),
         _ => format!("{d:02}/{m:02}/{y}"),
     }
@@ -469,7 +468,7 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         let today = days_from_civil(2026, 10, 1);
         assert_eq!(weekday(today), 3, "2026-10-01 is a Thursday");
-        kubuno_desktop::resources::set_culture("fr");
+        labels::set_culture("fr");
         assert_eq!(list_time("2026-10-01T14:32:07Z", today), "14:32");
         assert_eq!(list_time("2026-09-30T08:00:00Z", today), "Hier");
         assert_eq!(list_time("2026-09-28T08:00:00Z", today), "lun.");

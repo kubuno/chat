@@ -16,7 +16,7 @@
     "Name": "Chat desktop (Windows)",
     "Projects": [
       {
-        "Path": "desktop\\windows\\Kubuno.Chat.Desktop.rsproj",
+        "Path": "desktop\\windows\\kubuno-chat-desktop\\Kubuno.Chat.Desktop.rsproj",
         "Action": "Start"
       }
     ]

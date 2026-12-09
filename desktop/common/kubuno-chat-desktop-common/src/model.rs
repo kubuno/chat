@@ -8,10 +8,6 @@
 //!
 //! Everything here is plain data and pure logic (no UI, no thread), so the
 //! behaviour of the window is unit-tested through [`ChatState`].
-//!
-//! The folder also holds `view_model`: what the views show, computed from this state (pure too).
-
-pub mod view_model;
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};

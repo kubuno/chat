@@ -1,0 +1,11 @@
+<Project Sdk="Kubuno.Rust.Sdk/1.1.2">
+
+  <!-- The portable layer of the native desktop Chat app (model, state, sample data, the chat API client, platform
+       extension points, the text interface). This file is yours: edit it freely. -->
+  <PropertyGroup>
+    <CargoPackage>kubuno-chat-desktop-common</CargoPackage>
+    <!-- One `cargo build` of the desktop workspace for every project of it (docs/RSPROJ.md, "Cargo workspaces"). -->
+    <CargoBuildScope>Workspace</CargoBuildScope>
+  </PropertyGroup>
+
+</Project>
