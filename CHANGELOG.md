@@ -65,7 +65,7 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 ### Changed
 - Mobile app built on the Kubuno mobile crates 0.1.3-alpha: on Android the file / photo picker, the camera and notification taps now work.
-- Desktop app built on kubuno-desktop 0.1.9-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer.
+- Desktop app built on kubuno-desktop 0.1.10-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer. The splash screen is centred on the screen.
 - **Mobile app: reactions are shown as emoji** (👍 2 · ❤️ 1) instead of words, now that the renderer draws colour emoji.
 - **Mobile app: the offline cache moved out of the OS secure store** into the app's private cache directory (it is only
   a cache, and the OS may empty it); the entries older versions left in the secure store are deleted at sign-in.
