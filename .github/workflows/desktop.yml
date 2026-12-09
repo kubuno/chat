@@ -1,9 +1,9 @@
 name: Desktop
 
-# The module's desktop apps (desktop/<os>/), apart from the server's workflows. Windows
-# today: Kubuno Chat for Windows (kubuno-chat.exe), a native Win32 app built against the
-# Kubuno desktop framework, taken from kubuno/desktop by git tag and linked statically.
-# Linux and macOS jobs join when desktop/linux and desktop/macos get their apps.
+# The module's desktop apps (desktop/), one Cargo workspace for every system. Windows: Kubuno Chat for Windows
+# (kubuno-chat.exe), a native Win32 app built against the Kubuno desktop framework, taken from kubuno/core by git
+# tag and linked statically. Linux and macOS: the portable app of desktop/common with its text interface
+# (kubuno-chat-desktop). Each job builds the packages of its own system.
 on:
   push:
     branches: [main]
@@ -20,21 +20,47 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: desktop/windows
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
         with: { components: clippy }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: desktop/windows }
+        with: { workspaces: desktop }
       - name: clippy (deny warnings)
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop -- -D warnings
       - name: test
-        run: cargo test --locked
+        run: cargo test --locked -p kubuno-chat-desktop-common -p kubuno-chat-desktop
       - name: build
-        run: cargo build --locked --release
+        run: cargo build --locked --release -p kubuno-chat-desktop
       - uses: actions/upload-artifact@v4
         with:
           name: kubuno-chat-windows-x64
-          path: desktop/windows/target/release/kubuno-chat.exe
+          path: desktop/target/release/kubuno-chat.exe
+
+  portable:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, runner: ubuntu-latest, package: kubuno-chat-desktop-linux }
+          - { os: macos, runner: macos-latest, package: kubuno-chat-desktop-macos }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop }
+      - name: clippy (deny warnings)
+        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p ${{ matrix.package }} -- -D warnings
+      - name: test
+        run: cargo test --locked -p kubuno-chat-desktop-common -p ${{ matrix.package }}
+      - name: run the sample
+        run: cargo run --locked -p ${{ matrix.package }} -- --sample --open 1
