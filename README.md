@@ -58,7 +58,8 @@ core (kubuno/core)  ──proxy──►  kubuno-chat (this repo, :3109)
 
 - **Server** - `server/`: Axum on the shared `kubuno-db` layer, running on **PostgreSQL, MySQL/MariaDB or SQLite** (the engine is an administrator choice read at run time - one binary, no rebuild), in a dedicated `chat` schema; migrations in `server/migrations/`. Calls exchange media directly between browsers (WebRTC).
 - **Web** - `web/`: a React bundle built to `entry.js`, consuming `@kubuno/sdk`, `@kubuno/ui` and `@kubuno/drive` from npm (provided by the host at runtime via the import map).
-- **Mobile** - `mobile/`: the mobile apps (see `mobile/README.md`).
+- **Desktop** - `desktop/`: the native desktop clients (see [Desktop app](#desktop-app)).
+- **Mobile** - `mobile/`: the Rust mobile app for Android and iOS (see `mobile/README.md` for what is ported).
 
 ## Install
 
@@ -99,12 +100,17 @@ bash build_kbpkg.sh                         # → dist/chat-<version>-<os>-<arch
 
 The native Windows client, **Kubuno Chat for Windows** (`kubuno-chat.exe`), lives in
 [`desktop/windows/`](desktop/windows/README.md) - a Cargo workspace of its own, built on the Kubuno desktop framework
-(`kubuno/desktop`, by git tag, linked statically). `desktop/linux` and `desktop/macos` are reserved for the other
-desktop platforms. In Visual Studio, `Kubuno.Chat.slnx` lists it under **Desktop**.
+(the `desktop/` folder of [`kubuno/core`](https://github.com/kubuno/core), taken by git tag and linked statically). It paints with
+the framework's portable raster renderer by default (`KUBUNO_RENDERER=d2d` selects Direct2D). `desktop/linux` and
+`desktop/macos` are reserved for the other desktop platforms. In Visual Studio, `Kubuno.Chat.slnx` lists it under **Desktop**.
 
 ```powershell
 cd desktop\windows; cargo build --release   # → target\release\kubuno-chat.exe (run with --sample for offline data)
 ```
+
+## Visual Studio
+
+`Kubuno.Chat.slnx` opens the whole repository in Visual Studio Community: the server (`.rsproj`, built through the Kubuno Rust SDK), the web bundle (`.esproj`), the desktop app and the mobile projects. The Kubuno Visual Studio extension (Rust project system and views designer) lives in the `vskubuno` repository.
 
 ## Tech stack
 

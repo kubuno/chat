@@ -26,10 +26,11 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-The framework crates come from `https://github.com/kubuno/desktop` at the tag named in `Cargo.toml`
+The framework crates come from `https://github.com/kubuno/core` (its `desktop/` folder) at the tag named in `Cargo.toml`
 (`[workspace.dependencies]`, one tag for all of them); `Cargo.lock` pins the exact commit. To move to a newer
 framework, change the tag of every `kubuno-desktop*` dependency together and run `cargo update`. Everything is
-linked statically: the exe needs no DLL beside it.
+linked statically: the exe needs no DLL beside it. Windows are painted by the framework's portable raster renderer by
+default; set `KUBUNO_RENDERER=d2d` to use Direct2D instead.
 
 ## Run
 
