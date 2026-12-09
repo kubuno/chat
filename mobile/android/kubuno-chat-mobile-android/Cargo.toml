@@ -36,3 +36,16 @@ name = "android.permission.INTERNET"
 [package.metadata.android.application]
 label = "Kubuno Chat"
 icon  = "@mipmap/ic_launcher"
+
+# The Java glue (com.kubuno.mobile.KubunoActivity, from the shell crate) gives the picker, the camera and the notification
+# taps their Activity results. It takes effect once this app pins a core tag that contains it (mobile-v0.1.3-alpha or later)
+# and the APK is built with `bash ../build-apk.sh` (cargo apk alone cannot package the Java).
+has_code = true
+
+[package.metadata.android.application.activity]
+name        = "com.kubuno.mobile.KubunoActivity"
+launch_mode = "singleTop"   # a tap on a notification while the app runs reaches onNewIntent
+
+# Android 13+ only shows notifications once the user allowed them.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"

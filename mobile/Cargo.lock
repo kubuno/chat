@@ -591,9 +591,9 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "font-types"
-version = "0.7.3"
+version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3971f9a5ca983419cdc386941ba3b9e1feba01a0ab888adf78739feb2798492"
+checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
 dependencies = [
  "bytemuck",
 ]
@@ -1131,13 +1131,14 @@ dependencies = [
  "aes-gcm",
  "futures-util",
  "kubuno-mobile-account",
+ "kubuno-mobile-platform",
  "kubuno-mobile-render",
  "kubuno-mobile-signin",
  "libc",
  "log",
  "serde",
  "serde_json",
- "tiny-skia",
+ "tiny-skia 0.11.4",
  "tokio",
  "tokio-tungstenite",
  "tungstenite",
@@ -1154,8 +1155,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-api-client"
-version = "0.1.7-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.9-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "async-trait",
  "getrandom 0.2.17",
@@ -1172,8 +1173,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-model"
-version = "0.1.7-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.9-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "serde",
  "serde_json",
@@ -1181,8 +1182,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-syntax"
-version = "0.1.7-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.9-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "kubuno-desktop-views-model",
  "rowan",
@@ -1190,8 +1191,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-mobile-account"
-version = "0.1.1-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "async-trait",
  "kubuno-desktop-api-client",
@@ -1204,9 +1205,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubuno-mobile-platform"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
+dependencies = [
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kubuno-mobile-render"
-version = "0.1.1-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "jpeg-decoder",
  "kubuno-desktop-views-syntax",
@@ -1215,18 +1225,19 @@ dependencies = [
  "log",
  "skrifa",
  "taffy",
- "tiny-skia",
+ "tiny-skia 0.12.0",
 ]
 
 [[package]]
 name = "kubuno-mobile-shell-android"
-version = "0.1.1-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "android-activity",
  "android_logger",
  "jni",
  "kubuno-mobile-account",
+ "kubuno-mobile-platform",
  "kubuno-mobile-render",
  "log",
  "ndk",
@@ -1235,13 +1246,16 @@ dependencies = [
 
 [[package]]
 name = "kubuno-mobile-shell-ios"
-version = "0.1.1-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
+ "block2",
  "kubuno-mobile-account",
+ "kubuno-mobile-platform",
  "kubuno-mobile-render",
  "log",
  "objc2",
+ "objc2-foundation",
  "raw-window-handle",
  "security-framework",
  "winit",
@@ -1249,8 +1263,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-mobile-signin"
-version = "0.1.1-alpha"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+version = "0.1.2-alpha"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "kubuno-mobile-account",
  "kubuno-mobile-render",
@@ -1260,9 +1274,11 @@ dependencies = [
 [[package]]
 name = "kubuno-render-core"
 version = "0.1.0"
-source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.1-alpha#560430e474a935403fc30ed602040fe1b50d55c1"
+source = "git+https://github.com/kubuno/core?tag=mobile-v0.1.2-alpha#613bccbdeac320e06392d36141f37eb82bc9db03"
 dependencies = [
  "rayon",
+ "skrifa",
+ "tiny-skia 0.12.0",
 ]
 
 [[package]]
@@ -1733,6 +1749,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "png"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+dependencies = [
+ "bitflags 2.13.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
 name = "polling"
 version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1972,12 +2001,13 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.22.7"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69aacb76b5c29acfb7f90155d39759a29496aebb49395830e928a9703d2eec2f"
+checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
  "font-types",
+ "once_cell",
 ]
 
 [[package]]
@@ -2211,7 +2241,7 @@ dependencies = [
  "log",
  "memmap2",
  "smithay-client-toolkit",
- "tiny-skia",
+ "tiny-skia 0.11.4",
 ]
 
 [[package]]
@@ -2350,9 +2380,9 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "skrifa"
-version = "0.22.3"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e1c44ad1f6c5bdd4eefed8326711b7dbda9ea45dfd36068c427d332aa382cbe"
+checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
  "read-fonts",
@@ -2553,8 +2583,23 @@ dependencies = [
  "bytemuck",
  "cfg-if",
  "log",
- "png",
- "tiny-skia-path",
+ "png 0.17.16",
+ "tiny-skia-path 0.11.4",
+]
+
+[[package]]
+name = "tiny-skia"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if",
+ "log",
+ "png 0.18.1",
+ "tiny-skia-path 0.12.0",
 ]
 
 [[package]]
@@ -2562,6 +2607,17 @@ name = "tiny-skia-path"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
 dependencies = [
  "arrayref",
  "bytemuck",
