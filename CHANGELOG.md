@@ -32,6 +32,7 @@ number at release time, and CI publishes that section as the GitHub Release note
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed
+- Mobile client now depends on core's mobile crates through the published `mobile-v0.1.1-alpha` tag, so the repository builds on its own.
 - **Desktop: the framework is updated to `desktop-v0.1.7-alpha`, the portable desktop framework.** The
   Windows app now builds against the released portable framework (Canvas v2 paint types, raster renderer by
   default). No visible change on Windows.
