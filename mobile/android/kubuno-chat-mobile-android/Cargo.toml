@@ -38,8 +38,7 @@ label = "Kubuno Chat"
 icon  = "@mipmap/ic_launcher"
 
 # The Java glue (com.kubuno.mobile.KubunoActivity, from the shell crate) gives the picker, the camera and the notification
-# taps their Activity results. It takes effect once this app pins a core tag that contains it (mobile-v0.1.3-alpha or later)
-# and the APK is built with `bash ../build-apk.sh` (cargo apk alone cannot package the Java).
+# taps their Activity results. The APK is built with `bash ../build-apk.sh` (cargo apk alone cannot package the Java).
 has_code = true
 
 [package.metadata.android.application.activity]

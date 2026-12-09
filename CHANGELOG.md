@@ -64,14 +64,14 @@ number at release time, and CI publishes that section as the GitHub Release note
 - **Mobile app**: the Kubuno Messages Android app now lives in this repository under `mobile/` (moved from the `kubuno/mobile` repository with its history). It builds on its own against the shared Kubuno mobile libraries published from the core (`com.kubuno.mobile:*`), and a `mobile-v<version>` tag releases its APK (workflow `mobile.yml`).
 
 ### Changed
-- Desktop app built on kubuno-desktop 0.1.10-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer. The splash screen is centred on the screen.
+- Mobile app built on the Kubuno mobile crates 0.1.3-alpha: on Android the file / photo picker, the camera and notification taps now work.
+- Desktop app built on kubuno-desktop 0.1.9-alpha: the ribbon's inline galleries now shrink before groups fold, and colour glyphs are drawn by the shared renderer.
 - **Mobile app: reactions are shown as emoji** (👍 2 · ❤️ 1) instead of words, now that the renderer draws colour emoji.
 - **Mobile app: the offline cache moved out of the OS secure store** into the app's private cache directory (it is only
   a cache, and the OS may empty it); the entries older versions left in the secure store are deleted at sign-in.
 - Mobile client now depends on core's mobile crates through the published `mobile-v0.1.2-alpha` tag (adds the shared
   platform services). The Android crate declares the Java glue (`has_code`, `KubunoActivity`, `singleTop`,
-  `POST_NOTIFICATIONS`) and `mobile/android/build-apk.sh` builds the APK with it; both take effect from the core tag
-  `mobile-v0.1.3-alpha`.
+  `POST_NOTIFICATIONS`) and `mobile/android/build-apk.sh` builds the APK with it.
 - Mobile client now depends on core's mobile crates through the published `mobile-v0.1.1-alpha` tag, so the repository builds on its own.
 - **Desktop: the framework is updated to `desktop-v0.1.7-alpha`, the portable desktop framework.** The
   Windows app now builds against the released portable framework (Canvas v2 paint types, raster renderer by

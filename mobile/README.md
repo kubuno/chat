@@ -45,9 +45,8 @@ The picker, the camera and the notification taps need the shell's small Java cla
 `kubuno-mobile-shell-android` crate). This crate's `Cargo.toml` already declares it (`has_code`, the activity name,
 `singleTop`, `POST_NOTIFICATIONS`), and `android/build-apk.sh` builds the APK with the glue
 (`bash android/build-apk.sh --target aarch64-linux-android`; it finds the shell crate through `cargo metadata`, no core
-checkout needed). **Both only take effect once this app pins a core tag that contains the glue** (`mobile-v0.1.3-alpha`
-or later; the app is on `mobile-v0.1.2-alpha` today): until then an APK built here reports the picker and the camera as
-unavailable, the paperclip is hidden, and `build-apk.sh` stops with a message saying so. iOS needs no glue (add
+checkout needed). The app pins core tag `mobile-v0.1.3-alpha`, which contains the glue; an APK built with plain `cargo apk`
+(without `build-apk.sh`) has no Java code, so use the script. iOS needs no glue (add
 `NSCameraUsageDescription` to the `Info.plist`).
 
 Gaps, and why:
