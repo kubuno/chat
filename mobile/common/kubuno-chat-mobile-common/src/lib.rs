@@ -16,6 +16,8 @@
 //! The screens are bound with the renderer's primitives: every conditional part is an element with
 //! `Visible="{Bind flag}"`, the colours of a row are bound (`BackColor` / `ForeColor`), and the thread's
 //! `ScrollArea` is `Anchor="End"` so it opens on the newest message.
+// Clippy on the Android target wrongly reports the (already `const`) thread-local initializers as non-const.
+#![allow(clippy::missing_const_for_thread_local)]
 
 mod clock;
 mod net;
