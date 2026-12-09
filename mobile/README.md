@@ -23,10 +23,25 @@ In Visual Studio the projects are in the module's solution, under `Mobile/Common
 ## Migration status
 
 This app is the Visual Studio (Kubuno views) migration of the module's Kotlin/Jetpack Compose app, which lived in
-`mobile/` before this layout and stays in the git history as the functional reference. The screens are converted;
-the behaviour is being migrated: so far sign-in, the conversation list, reading a thread (opened on its newest
-message), sending text messages and marking a conversation read; new conversations, calls, presence, reactions, media
-viewers, offline, live updates and notifications are still to come.
+`mobile/` before this layout and stays in the git history as the functional reference. The screens are converted
+and most of the behaviour is migrated.
+
+Done: sign-in, the conversation list, reading a thread, sending text messages (with a retry), marking read,
+new direct and group conversations, live updates (WebSocket with catch-up after a reconnection), reactions, replies,
+editing and deleting one's messages, photos in threads (JPEG and PNG, with a full-screen viewer), presence (status of
+the other person, one's own status) and an offline cache (list and recent messages, in the OS secure store).
+
+Gaps, and why:
+
+- **Calls.** Voice and video calls need WebRTC (media capture, codecs, ICE); there is no portable Rust WebRTC path in
+  the mobile shells, so calls are left out. The call signalling events are ignored.
+- **Notifications.** The Kotlin app relied on Firebase push and the Android notification APIs; the shells have no push or
+  notification bridge yet. This needs a shell-side capability in `core/mobile`, not module code.
+- **Picking and sending an attachment.** Sealing, uploading and sending is implemented (`send_attachment`) but the shells
+  have no file or photo picker, so no screen offers it. Videos, voice messages and documents show as a labelled line:
+  there is no "open with" / player bridge either.
+- **Colour emoji.** The renderer skips colour emoji glyphs, so reactions are shown as words (Pouce, Cœur, Rire...).
+- **Long press.** The renderer has no long-press event: message actions open by tapping a message.
 
 ## Build
 
