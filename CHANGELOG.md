@@ -9,6 +9,8 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-10
+
 ### Added
 - Desktop: **Kubuno Chat opens its real window on Linux and macOS.** The views, user controls and resources of the Windows app now live in a portable crate (`desktop/common/kubuno-chat-desktop-ui`, listed in `Kubuno.Chat.slnx`) shared by the three entry points, and run on the Kubuno desktop framework's own window host (X11, Wayland, AppKit with the native traffic lights and menu bar named "Kubuno Chat"). `--text` keeps the text interface, which is also shown when no display server is reachable; `--dark` selects the dark theme. Not available there yet: the `kubuno://` URL handler and single instance, notifications and the system file dialogs, which arrive with the framework's platform services.
 - Desktop: `desktop/common`, the portable app: the conversation and message model, the chat state, the offline sample, the chat API client with its realtime WebSocket, localised labels and the platform extension points. It and the new apps are listed in `Kubuno.Chat.slnx`, and the desktop CI workflow now also builds and tests Linux and macOS.
@@ -793,7 +795,8 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Default application background token aligned with the core (`--body-bg` `#f8fafd`). Only
   visible when the module runs standalone: inside the shell the active theme sets it.
 
-[Unreleased]: https://github.com/kubuno/chat/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/kubuno/chat/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/kubuno/chat/releases/tag/v0.1.10
 [0.1.9]: https://github.com/kubuno/chat/releases/tag/v0.1.9
 [0.1.8]: https://github.com/kubuno/chat/releases/tag/v0.1.8
 [0.1.7]: https://github.com/kubuno/chat/releases/tag/v0.1.7
