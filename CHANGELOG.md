@@ -22,6 +22,7 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Mobile app built on the Kubuno mobile crates 0.1.5-alpha.
 
 ### Fixed
+- Desktop (macOS): the settings and profile buttons at the bottom of the left rail are no longer lost when the window opens shorter than its design height (a small screen): they now sit in a bottom-docked panel instead of being anchored.
 - Mobile app: the Android build now passes `cargo clippy -D warnings` (a false-positive thread-local lint on the Android target is silenced), and the lock file follows the shared mobile crates.
 
 ### Added

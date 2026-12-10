@@ -13,9 +13,12 @@
       <SidebarItem x:Name="nav_chats" Key="chats" Text="{Res nav_chats}" Icon="MessagesSquare"/>
       <SidebarItem x:Name="nav_meetings" Key="meetings" Text="{Res nav_meetings}" Icon="Video"/>
     </Sidebar>
-    <IconButton x:Name="settings_button" Icon="Settings" Diameter="36" Glyph="20" ToolTip="{Res settings_tip}" DropDownMenu="settings_menu" X="10" Y="704" Width="36" Height="36" Anchor="Bottom, Left"/>
-    <IconButton x:Name="profile_button" Icon="UserRound" Filled="true" Diameter="36" Glyph="20" ToolTip="{Res profile_tip}" DropDownMenu="profile_menu" X="10" Y="748" Width="36" Height="36" Anchor="Bottom, Left"/>
     <Panel x:Name="rail_rule" Dock="Right" Width="1" BackColor="Divider"/>
+    <!-- The bottom buttons are docked (not anchored): the window may open shorter than its design height (a small screen), and an anchor only follows a change of size after the first layout. -->
+    <Panel x:Name="rail_bottom" Dock="Bottom" Height="96" BackColor="TitleBarBackground">
+      <IconButton x:Name="settings_button" Icon="Settings" Diameter="36" Glyph="20" ToolTip="{Res settings_tip}" DropDownMenu="settings_menu" X="10" Y="0" Width="36" Height="36"/>
+      <IconButton x:Name="profile_button" Icon="UserRound" Filled="true" Diameter="36" Glyph="20" ToolTip="{Res profile_tip}" DropDownMenu="profile_menu" X="10" Y="44" Width="36" Height="36"/>
+    </Panel>
   </Panel>
   <ConversationListPane x:Name="list_pane" Dock="Left" Width="360" OnConversationSelected="list_pane_conversation_selected" OnSearchChanged="list_pane_search_changed"/>
   <ConversationPane x:Name="conversation" Dock="Fill" OnSendRequested="conversation_send_requested" OnCommand="conversation_command" OnMessageActivated="conversation_message_activated" OnReachedTop="conversation_reached_top"/>
