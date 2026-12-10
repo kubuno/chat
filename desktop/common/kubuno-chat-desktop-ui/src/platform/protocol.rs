@@ -1,21 +1,18 @@
 //! The `kubuno://` URL protocol - the web-to-desktop hand-off, the way Zoom's
-//! `zoommtg://` links open its app - and the single-instance forwarding.
+//! `zoommtg://` links open its app.
 //!
 //! When the web wants a meeting to run in the desktop app it navigates to a
-//! `kubuno://meet/<conversation_id>` link. Windows looks the scheme up under
-//! `HKCU\Software\Classes\kubuno`, which [`register`] points at this executable,
-//! and launches it with the URL as the first argument. [`from_args`] parses it;
-//! `main` hands it to an already-running instance ([`forward_to_running`], a
-//! `WM_COPYDATA`), which foregrounds and opens the conversation.
+//! `kubuno://meet/<conversation_id>` link. The system launches the app with the URL as its
+//! first argument ([`from_args`] parses it) or, when the app already runs, hands it over:
+//! the portable hand-off (`kubuno_desktop::handoff`: the single-instance lock and endpoint on
+//! every OS, the system's `GetURL` Apple Event on a bundled macOS app) delivers the URLs to
+//! the running window, which foregrounds and opens the conversation. Registering the scheme
+//! with the system is [`register`] on Windows (the current user's registry); on Linux
+//! (`x-scheme-handler/kubuno` in the `.desktop` file) and macOS (`CFBundleURLTypes` in
+//! `Info.plist`) it is part of the package.
 
 /// The scheme this app owns.
 pub const SCHEME: &str = "kubuno";
-
-/// The named mutex that tells a second launch an instance is already running.
-pub const SINGLETON_MUTEX: &str = "Local\\KubunoChatSingletonMutex";
-
-/// `COPYDATASTRUCT::dwData` of a forwarded link (anything else is not ours).
-pub const COPYDATA_LINK: usize = 1;
 
 /// A parsed hand-off target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,12 +78,10 @@ pub fn from_args() -> Option<DeepLink> {
     raw_arg().as_deref().and_then(parse)
 }
 
-/// The link a `WM_COPYDATA` payload carries (`dwData` = [`COPYDATA_LINK`], UTF-8 URL bytes).
-pub fn link_from_copydata(kind: usize, bytes: &[u8]) -> Option<DeepLink> {
-    if kind != COPYDATA_LINK {
-        return None;
-    }
-    std::str::from_utf8(bytes).ok().and_then(parse)
+/// The first link among the URLs a hand-off carried (a second launch's arguments, or the one URL the system
+/// opened); anything that is not a chat or meeting link is ignored.
+pub fn link_from_urls(urls: &[String]) -> Option<DeepLink> {
+    urls.iter().find_map(|u| parse(u))
 }
 
 /// Registers `kubuno://` under the current user, pointing at this executable.
@@ -115,68 +110,6 @@ pub fn register() {
     }
 }
 
-/// Whether another instance already runs (the named mutex existed). The handle is
-/// kept for the life of the process (it marks this instance as the running one).
-#[cfg(windows)]
-pub fn another_instance_runs() -> bool {
-    use windows::core::HSTRING;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-    use windows::Win32::System::Threading::CreateMutexW;
-    let name = HSTRING::from(SINGLETON_MUTEX);
-    // SAFETY: a plain named-mutex creation; the handle is never closed, so the mutex
-    // lives as long as the process.
-    unsafe {
-        match CreateMutexW(None, false, &name) {
-            Ok(_handle) => {
-                GetLastError() == ERROR_ALREADY_EXISTS
-            }
-            Err(_) => false,
-        }
-    }
-}
-
-/// Hands a `kubuno://` link to the already-running instance (or just raises it).
-/// The running window is the Kubuno host window titled like the app.
-#[cfg(windows)]
-pub fn forward_to_running(url: Option<&str>, title: &str) {
-    use windows::core::{w, HSTRING};
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SendMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, WM_COPYDATA};
-    let title = HSTRING::from(title);
-    // SAFETY: Win32 calls on a window handle we just looked up; the COPYDATASTRUCT and its
-    // bytes outlive the synchronous SendMessage.
-    unsafe {
-        let Ok(hwnd) = FindWindowW(w!("KubunoControlsHost"), &title) else { return };
-        if let Some(url) = url {
-            let bytes = url.as_bytes();
-            let cds = COPYDATASTRUCT { dwData: COPYDATA_LINK, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut core::ffi::c_void };
-            SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&cds as *const _ as isize)));
-        }
-        let _ = ShowWindow(hwnd, SW_RESTORE);
-        let _ = SetForegroundWindow(hwnd);
-    }
-}
-
-/// Reads the link of a `WM_COPYDATA` the window received (its `lparam`).
-#[cfg(windows)]
-pub fn link_from_copydata_lparam(lparam: isize) -> Option<DeepLink> {
-    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-    let cds = lparam as *const COPYDATASTRUCT;
-    if cds.is_null() {
-        return None;
-    }
-    // SAFETY: WM_COPYDATA's lparam points at a COPYDATASTRUCT valid for the duration of the
-    // message; its bytes are copied out before returning.
-    unsafe {
-        let (kind, ptr, len) = ((*cds).dwData, (*cds).lpData as *const u8, (*cds).cbData as usize);
-        if ptr.is_null() || len == 0 {
-            return None;
-        }
-        link_from_copydata(kind, std::slice::from_raw_parts(ptr, len))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,12 +128,12 @@ mod tests {
     }
 
     #[test]
-    fn arguments_and_copydata() {
+    fn arguments_and_hand_off_urls() {
         let args = ["kubuno-chat.exe", "--sample", "kubuno://chat/42"].map(String::from);
         assert_eq!(raw_arg_in(args), Some("kubuno://chat/42".into()));
         assert_eq!(raw_arg_in(["kubuno:x".to_string()]), None, "the program name is not an argument");
-        assert_eq!(link_from_copydata(COPYDATA_LINK, b"kubuno://chat/7"), Some(DeepLink::Chat("7".into())));
-        assert_eq!(link_from_copydata(2, b"kubuno://chat/7"), None);
-        assert_eq!(link_from_copydata(COPYDATA_LINK, &[0xFF, 0xFE]), None);
+        let urls = ["kubuno://files/1".to_string(), "kubuno://chat/7".to_string()];
+        assert_eq!(link_from_urls(&urls), Some(DeepLink::Chat("7".into())), "the first usable link wins");
+        assert_eq!(link_from_urls(&[]), None);
     }
 }

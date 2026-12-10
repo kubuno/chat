@@ -1,5 +1,5 @@
 //! The windowed user interface of desktop/common's app ([`UiHost`]): the Linux and macOS entry points run it (the
-//! Windows entry point has its own start-up with the splash screen and the single instance, and opens the same
+//! Windows entry point has its own start-up with the splash screen, and opens the same
 //! [`ChatWindow`]).
 
 use kubuno_chat_desktop_common::app::Options as AppOptions;
@@ -44,6 +44,18 @@ fn run_window(options: &AppOptions) -> kubuno_desktop::Result {
             Err(e) => kubuno_desktop::tracing::error!("[chat] no token broker: {e}"),
         }
     }
-    let window = ChatWindow::new(Options { sample: options.sample, link: protocol::from_args() });
+    // Single instance: a second launch (or a `kubuno://` link) is handed to the running window and exits. The
+    // offline sample never takes part, so it runs next to a real chat.
+    let mut instance = None;
+    if !options.sample {
+        match kubuno_desktop::handoff::start("kubuno-chat", protocol::SCHEME) {
+            kubuno_desktop::handoff::Start::Forwarded => return Ok(()),
+            kubuno_desktop::handoff::Start::Primary(i) => instance = Some(i),
+        }
+    }
+    let mut window = ChatWindow::new(Options { sample: options.sample, link: protocol::from_args() });
+    if let Some(instance) = instance {
+        window.keep_instance(instance);
+    }
     kubuno_desktop::Application::run(window)
 }

@@ -4,7 +4,7 @@
 //! (`self.list_pane.with(…)`, `self.conversation.with(…)`) from what `view_model` computes. The
 //! background API threads (`api`) post their results to the UI thread with the view's
 //! `UiDispatcher` (Windows Forms' `BeginInvoke`); a `kubuno://` link forwarded by a second launch
-//! arrives (on Windows) as `WM_COPYDATA` through the form's message hook (`Form::on_message`).
+//! arrives through the portable hand-off (`kubuno_desktop::handoff`) on every OS.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -68,6 +68,8 @@ pub struct ChatWindow {
     sink: Option<Sink>,
     /// A hand-off waiting for the conversation list to arrive.
     pending_link: Option<DeepLink>,
+    /// The single-instance hand-off, kept for the life of the window ([`ChatWindow::keep_instance`]).
+    instance: Option<kubuno_desktop::handoff::Instance>,
     /// The live WebSocket is opened once, after the first identity/list arrive.
     realtime_started: bool,
 }
@@ -77,6 +79,12 @@ impl ChatWindow {
         let mut window = Self { state: ChatState::new(), pending_link: options.link.clone(), options, section: Section::Chats.key().to_string(), ..Self::default() };
         window.initialize_component();
         window
+    }
+
+    /// Hands the window the single-instance lock `main` took (`kubuno_desktop::handoff::start`): once open, the
+    /// window delivers later `kubuno://` hand-offs to itself.
+    pub fn keep_instance(&mut self, instance: kubuno_desktop::handoff::Instance) {
+        self.instance = Some(instance);
     }
 
     /// The data shown (tests, diagnostics).
@@ -104,14 +112,19 @@ impl ChatWindow {
             drop(post.begin_invoke(move |w: &mut ChatWindow| w.on_chat_event(event)));
         });
         self.sink = Some(sink.clone());
-        // A `kubuno://` link forwarded by a second launch (`protocol::forward_to_running`); the single-instance
-        // hand-off is a Windows mechanism (`WM_COPYDATA`).
-        #[cfg(windows)]
-        self.on_message(windows::Win32::UI::WindowsAndMessaging::WM_COPYDATA, move |m| {
-            let link = protocol::link_from_copydata_lparam(m.lparam.0)?;
-            drop(dispatcher.begin_invoke(move |w: &mut ChatWindow| w.open_deep_link(link)));
-            Some(1)
-        });
+        // A `kubuno://` link handed over by a second launch, or opened by the system (macOS): the portable
+        // hand-off (`kubuno_desktop::handoff`) delivers the URLs on a background thread; they open on the UI
+        // thread. No usable link (a plain second launch) just raises the window.
+        if let Some(mut instance) = self.instance.take() {
+            instance.serve(move |urls| {
+                let link = protocol::link_from_urls(&urls);
+                drop(dispatcher.begin_invoke(move |w: &mut ChatWindow| match link {
+                    Some(link) => w.open_deep_link(link),
+                    None => kubuno_desktop::controls::host::restore_and_focus(),
+                }));
+            });
+            self.instance = Some(instance);
+        }
         if !self.options.sample {
             api::start_initial_load(sink);
         }

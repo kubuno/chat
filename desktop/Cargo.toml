@@ -39,11 +39,11 @@ kubuno-chat-desktop-ui     = { path = "common/kubuno-chat-desktop-ui" }
 
 # One tag of the core repository pins every framework and common crate (core desktop/README.md,
 # "Versions and tags"). Bump them together.
-kubuno-desktop                = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.12-alpha" }
-kubuno-desktop-shell-controls = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.12-alpha" }
-kubuno-desktop-header-data    = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.12-alpha" }
-kubuno-desktop-sync           = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.12-alpha" }
-kubuno-desktop-account        = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.12-alpha" }
+kubuno-desktop                = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.13-alpha" }
+kubuno-desktop-shell-controls = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.13-alpha" }
+kubuno-desktop-header-data    = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.13-alpha" }
+kubuno-desktop-sync           = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.13-alpha" }
+kubuno-desktop-account        = { git = "https://github.com/kubuno/core",    tag = "desktop-v0.1.13-alpha" }
 
 serde_json = "1"
 tracing    = "0.1"

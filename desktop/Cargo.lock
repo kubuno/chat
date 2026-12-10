@@ -1479,7 +1479,7 @@ dependencies = [
  "secret-service",
  "security-framework 2.11.1",
  "security-framework 3.7.0",
- "zbus",
+ "zbus 4.4.0",
  "zeroize",
 ]
 
@@ -1558,14 +1558,16 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-app-storage-components",
  "kubuno-desktop-controls",
+ "kubuno-desktop-platform",
  "kubuno-desktop-print",
  "kubuno-desktop-resources",
  "kubuno-desktop-resources-macros",
+ "kubuno-desktop-services",
  "kubuno-desktop-single-instance",
  "kubuno-desktop-ui",
  "kubuno-desktop-views",
@@ -1577,8 +1579,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-account"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "async-trait",
  "hex",
@@ -1598,8 +1600,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-api-client"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "async-trait",
  "getrandom 0.2.17",
@@ -1616,8 +1618,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-app-storage"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "hex",
  "kubuno-desktop-secrets",
@@ -1631,8 +1633,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-app-storage-components"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-app-storage",
  "kubuno-desktop-resources-model",
@@ -1643,8 +1645,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-controls"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1661,13 +1663,13 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-fonts"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 
 [[package]]
 name = "kubuno-desktop-gfx"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kurbo",
  "windows",
@@ -1675,8 +1677,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-header-data"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop",
  "kubuno-desktop-account",
@@ -1691,8 +1693,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-platform"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "dispatch2",
  "libc",
@@ -1714,8 +1716,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-print"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-controls",
  "kubuno-desktop-gfx",
@@ -1732,8 +1734,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-raster"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-fonts",
  "kubuno-desktop-gfx",
@@ -1750,8 +1752,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-resources"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-resources-macros",
  "kubuno-desktop-resources-model",
@@ -1762,8 +1764,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-resources-macros"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-resources-model",
  "proc-macro2",
@@ -1773,16 +1775,16 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-resources-model"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "base64",
 ]
 
 [[package]]
 name = "kubuno-desktop-secrets"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "getrandom 0.2.17",
  "hex",
@@ -1796,9 +1798,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubuno-desktop-services"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-user-notifications",
+ "serde",
+ "tracing",
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "kubuno-desktop-shell-controls"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop",
  "serde",
@@ -1807,8 +1824,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-single-instance"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "hex",
  "libc",
@@ -1821,8 +1838,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-sync"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1844,8 +1861,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-ui"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1864,8 +1881,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "chrono",
  "kubuno-desktop-controls",
@@ -1886,8 +1903,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-macros"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-views-meta",
  "proc-macro2",
@@ -1897,8 +1914,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-meta"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1907,8 +1924,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-model"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1916,8 +1933,8 @@ dependencies = [
 
 [[package]]
 name = "kubuno-desktop-views-syntax"
-version = "0.1.12-alpha"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+version = "0.1.13-alpha"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-views-model",
  "rowan",
@@ -1926,7 +1943,7 @@ dependencies = [
 [[package]]
 name = "kubuno-drive-desktop-app-controls"
 version = "0.1.0"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "kubuno-desktop-fonts",
  "kubuno-desktop-gfx",
@@ -1942,7 +1959,7 @@ dependencies = [
 [[package]]
 name = "kubuno-drive-desktop-shared"
 version = "0.1.0"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -1959,7 +1976,7 @@ dependencies = [
 [[package]]
 name = "kubuno-render-core"
 version = "0.1.0"
-source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.12-alpha#be9eb6d0c8327d7297fb36cd3ba5f1ad9c97fa87"
+source = "git+https://github.com/kubuno/core?tag=desktop-v0.1.13-alpha#cc11b8d51a27db79dd3da9a0792b2085f88c39f1"
 dependencies = [
  "rayon",
  "skrifa",
@@ -2352,6 +2369,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-location"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-core-text"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2434,6 +2461,19 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-metal",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.0",
+ "block2",
+ "objc2",
+ "objc2-core-location",
+ "objc2-foundation",
 ]
 
 [[package]]
@@ -2999,7 +3039,7 @@ dependencies = [
  "rand 0.8.6",
  "serde",
  "sha2",
- "zbus",
+ "zbus 4.4.0",
 ]
 
 [[package]]
@@ -3690,6 +3730,7 @@ checksum = "144d6b123cef80b301b8f72a9e2ca4370ddec21950d0a103dd22c437006d2db7"
 dependencies = [
  "getrandom 0.4.2",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 
@@ -4557,9 +4598,44 @@ dependencies = [
  "uds_windows",
  "windows-sys 0.52.0",
  "xdg-home",
- "zbus_macros",
- "zbus_names",
- "zvariant",
+ "zbus_macros 4.4.0",
+ "zbus_names 3.0.0",
+ "zvariant 4.2.0",
+]
+
+[[package]]
+name = "zbus"
+version = "5.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+dependencies = [
+ "async-broadcast",
+ "async-executor",
+ "async-io",
+ "async-lock",
+ "async-process",
+ "async-recursion",
+ "async-task",
+ "async-trait",
+ "blocking",
+ "enumflags2",
+ "event-listener",
+ "futures-core",
+ "futures-lite",
+ "hex",
+ "libc",
+ "ordered-stream",
+ "rustix 1.1.5",
+ "serde",
+ "serde_repr",
+ "tracing",
+ "uds_windows",
+ "uuid",
+ "windows-sys 0.61.2",
+ "winnow",
+ "zbus_macros 5.19.0",
+ "zbus_names 4.3.5",
+ "zvariant 5.15.1",
 ]
 
 [[package]]
@@ -4572,7 +4648,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
- "zvariant_utils",
+ "zvariant_utils 2.1.0",
+]
+
+[[package]]
+name = "zbus_macros"
+version = "5.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+ "zbus_names 4.3.5",
+ "zvariant 5.15.1",
+ "zvariant_utils 4.2.0",
 ]
 
 [[package]]
@@ -4583,7 +4674,27 @@ checksum = "4b9b1fef7d021261cc16cba64c351d291b715febe0fa10dc3a443ac5a5022e6c"
 dependencies = [
  "serde",
  "static_assertions",
- "zvariant",
+ "zvariant 4.2.0",
+]
+
+[[package]]
+name = "zbus_names"
+version = "4.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
+dependencies = [
+ "serde",
+ "winnow",
+ "zvariant 5.15.1",
+]
+
+[[package]]
+name = "zcheapstr"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -4704,7 +4815,22 @@ dependencies = [
  "enumflags2",
  "serde",
  "static_assertions",
- "zvariant_derive",
+ "zvariant_derive 4.2.0",
+]
+
+[[package]]
+name = "zvariant"
+version = "5.15.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+dependencies = [
+ "endi",
+ "enumflags2",
+ "serde",
+ "winnow",
+ "zcheapstr",
+ "zvariant_derive 5.15.1",
+ "zvariant_utils 4.2.0",
 ]
 
 [[package]]
@@ -4717,7 +4843,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
- "zvariant_utils",
+ "zvariant_utils 2.1.0",
+]
+
+[[package]]
+name = "zvariant_derive"
+version = "5.15.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef2672456ba1cb54b5eaec136e63135b3c7495fb938e53b28a62e633496d486d"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+ "zvariant_utils 4.2.0",
 ]
 
 [[package]]
@@ -4729,4 +4868,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
+]
+
+[[package]]
+name = "zvariant_utils"
+version = "4.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde",
+ "syn 3.0.6",
+ "winnow",
 ]

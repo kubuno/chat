@@ -5,8 +5,8 @@
 //!
 //! `kubuno-chat-desktop [--sample] [--dark] [--culture fr|en] [--text] [--filter <text>] [--open <n|id|name>] [--limit N]`
 //!
-//! Not available here yet (they arrive with the platform services, PORTABLE-DESKTOP.md M5): the `kubuno://` URL
-//! handler and the single instance, the notification balloons, the system file dialogs.
+//! The single instance and the `kubuno://` hand-off run on the portable hand-off; registering the scheme with the
+//! system (`.desktop` MimeType, `Info.plist` CFBundleURLTypes) is packaging work.
 
 use kubuno_chat_desktop_common::{app, platform::Platform};
 use kubuno_chat_desktop_ui::WindowUi;

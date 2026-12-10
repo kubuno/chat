@@ -9,7 +9,7 @@
 
 use kubuno_desktop::View;
 use kubuno_chat_desktop_ui::platform::protocol;
-use kubuno_chat_desktop_ui::{ChatWindow, Options, Resources};
+use kubuno_chat_desktop_ui::{ChatWindow, Options};
 
 fn main() -> kubuno_desktop::Result {
     kubuno_desktop::ui::diagnostics::set_display_name("Kubuno Chat");
@@ -25,16 +25,21 @@ fn main() -> kubuno_desktop::Result {
         kubuno_desktop::resources::set_culture(culture);
     }
 
-    // Single instance: a launch carrying a meeting link (from the web) forwards it to the running
-    // window and exits, so a hand-off raises the existing chat instead of opening a second one -
-    // exactly what Zoom does with `zoommtg://`. Checked before anything else, so a hand-off shows
-    // no splash screen.
-    if protocol::another_instance_runs() {
-        if integrate {
-            protocol::register();
+    // Single instance: a launch carrying a meeting link (from the web) hands it to the running window and exits,
+    // so a hand-off raises the existing chat instead of opening a second one - exactly what Zoom does with
+    // `zoommtg://`. Checked before anything else, so a hand-off shows no splash screen. The sample runs next to a
+    // real chat.
+    let mut instance = None;
+    if !sample {
+        match kubuno_desktop::handoff::start("kubuno-chat", protocol::SCHEME) {
+            kubuno_desktop::handoff::Start::Forwarded => {
+                if integrate {
+                    protocol::register();
+                }
+                return Ok(());
+            }
+            kubuno_desktop::handoff::Start::Primary(i) => instance = Some(i),
         }
-        protocol::forward_to_running(protocol::raw_arg().as_deref(), Resources::app_title());
-        return Ok(());
     }
 
     // The splash screen: it paints on its own thread while the rest starts, and fades out once
@@ -65,7 +70,10 @@ fn main() -> kubuno_desktop::Result {
         kubuno_desktop::Application::set_theme(kubuno_desktop::ui::Theme::dark());
     }
     splash.step("Préparation de l'affichage…", 0.45);
-    let window = ChatWindow::new(Options::from_args());
+    let mut window = ChatWindow::new(Options::from_args());
+    if let Some(instance) = instance {
+        window.keep_instance(instance);
+    }
     splash.step("Chargement des discussions…", 0.85);
     splash.close_when(window.form());
     kubuno_desktop::Application::run(window)
