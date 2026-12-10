@@ -64,7 +64,8 @@ pub fn build(state: AppState) -> Router {
         .route("/gifs/fetch",                          get(gifs::fetch))
         // WebSocket
         .route("/ws",                                  get(websocket::ws_handler))
-        .with_state(state.clone());
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::demo::demo_guard));
 
     // Internal routes (core → module event delivery). Reached directly by the
     // core, not through its proxy, so guarded by the shared internal secret and

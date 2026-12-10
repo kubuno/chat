@@ -9,6 +9,8 @@ export interface ChatInstanceConfig {
   allow_file_sharing:   boolean
   max_media_mb:         number
   allow_link_previews:  boolean
+  /** True on a public demo instance (no link preview, GIF search or TURN). */
+  demo?:                boolean
   allow_public_spaces:  boolean
   space_creation:       'everyone' | 'admins'
   space_invite_policy:  'members' | 'managers'

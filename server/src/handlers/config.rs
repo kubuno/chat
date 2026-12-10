@@ -22,6 +22,7 @@ pub async fn get_config(
     let mut flags = cfg.public_flags();
     // ICE servers are per caller: a TURN credential is minted for this user
     // and lives one day, so a client re-reads the config when a call starts.
+    flags["demo"] = Value::Bool(st.settings.demo_mode);
     flags["ice_servers"] = Value::Array(cfg.ice_servers(user.id, chrono::Utc::now().timestamp(), 24 * 3600));
     Ok(Json(flags))
 }

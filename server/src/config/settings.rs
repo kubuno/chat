@@ -8,6 +8,10 @@ pub struct Settings {
     pub storage:  StorageSettings,
     pub chat:     ChatSettings,
     pub logging:  LoggingSettings,
+    /// Demo mode (env `KUBUNO_DEMO_MODE`, set by the core on a public demo):
+    /// no server-side fetch of user URLs, no GIF search, no STUN/TURN.
+    #[serde(default)]
+    pub demo_mode: bool,
 }
 
 /// The `[database]` section is owned by kubuno-db: which of its fields matter
@@ -119,6 +123,11 @@ impl Settings {
         if let Ok(v) = std::env::var("KUBUNO_DB_NAME")         { builder = builder.set_override("database.database", v).map_err(|e| config::ConfigError::Message(e.to_string()))?; }
         if let Ok(v) = std::env::var("KUBUNO_DB_PATH")         { builder = builder.set_override("database.path",     v).map_err(|e| config::ConfigError::Message(e.to_string()))?; }
         if let Ok(v) = std::env::var("KUBUNO_DB_ENGINE")       { builder = builder.set_override("database.engine",   v).map_err(|e| config::ConfigError::Message(e.to_string()))?; }
+        // Demo switch handed down by the core (1 / true / yes / on).
+        if let Ok(v) = std::env::var("KUBUNO_DEMO_MODE") {
+            let on = matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on");
+            builder = builder.set_override("demo_mode", on).map_err(|e| config::ConfigError::Message(e.to_string()))?;
+        }
         builder.build()?.try_deserialize()
     }
 }

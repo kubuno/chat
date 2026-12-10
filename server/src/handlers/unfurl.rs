@@ -37,27 +37,9 @@ pub async fn unfurl(
     let parsed = reqwest::Url::parse(q.url.trim())
         .map_err(|_| ChatError::Validation("URL invalide".into()))?;
 
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(ChatError::Validation("Schéma non supporté".into()));
-    }
-    // Basic SSRF guard: never fetch internal/loopback/private hosts.
-    let host = parsed.host_str().unwrap_or("").to_lowercase();
-    if is_private_host(&host) {
-        return Err(ChatError::Forbidden);
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .redirect(reqwest::redirect::Policy::limited(3))
-        .user_agent("KubunoChat/0.1 (+link-preview)")
-        .build()
-        .map_err(|e| ChatError::Internal(anyhow::anyhow!(e)))?;
-
-    let resp = client
-        .get(parsed.clone())
-        .send()
-        .await
-        .map_err(|e| ChatError::Validation(format!("Récupération impossible: {e}")))?;
+    // Fetch with the address checked AFTER resolution and pinned for the
+    // connection (no DNS rebinding), re-checked on every redirect hop.
+    let (parsed, resp) = fetch_checked(parsed).await?;
 
     // Only parse HTML documents.
     let is_html = resp
@@ -97,20 +79,111 @@ pub async fn unfurl(
     })))
 }
 
-/// Reject loopback / link-local / RFC 1918 hosts (coarse SSRF protection).
-fn is_private_host(host: &str) -> bool {
-    if host.is_empty() || host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
-        return true;
-    }
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+const MAX_REDIRECTS: usize = 3;
+
+/// GET `start`, following at most [`MAX_REDIRECTS`] redirects by hand so that
+/// every hop is resolved, checked against [`is_forbidden_ip`] and pinned.
+/// Returns the final URL with its response.
+async fn fetch_checked(start: reqwest::Url) -> ChatResult<(reqwest::Url, reqwest::Response)> {
+    let mut url = start;
+    for _ in 0..=MAX_REDIRECTS {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(ChatError::Validation("Schéma non supporté".into()));
+        }
+        let host = url.host_str().unwrap_or("").to_lowercase();
+        let port = url.port_or_known_default().unwrap_or(80);
+        let addrs = resolve_public(&host, port).await?;
+        let mut builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(6))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("KubunoChat/0.1 (+link-preview)");
+        // A literal IP needs no pinning; a name is pinned to the vetted addresses.
+        if host.parse::<std::net::IpAddr>().is_err() {
+            builder = builder.resolve_to_addrs(&host, &addrs);
+        }
+        let client = builder.build().map_err(|e| ChatError::Internal(anyhow::anyhow!(e)))?;
+        let resp = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|e| ChatError::Validation(format!("Récupération impossible: {e}")))?;
+        if resp.status().is_redirection() {
+            let next = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|l| url.join(l).ok());
+            match next {
+                Some(n) => {
+                    url = n;
+                    continue;
+                }
+                None => return Err(ChatError::Validation("Redirection invalide".into())),
             }
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
-        };
+        }
+        return Ok((url, resp));
     }
-    false
+    Err(ChatError::Validation("Trop de redirections".into()))
+}
+
+/// Resolve `host` and refuse it if the name is internal or ANY resolved
+/// address is private/loopback/link-local/CGNAT. Returns the vetted addresses.
+async fn resolve_public(host: &str, port: u16) -> ChatResult<Vec<std::net::SocketAddr>> {
+    if host.is_empty() || host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") {
+        return Err(ChatError::Forbidden);
+    }
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs: Vec<std::net::SocketAddr> = if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        vec![std::net::SocketAddr::new(ip, port)]
+    } else {
+        tokio::net::lookup_host((bare, port))
+            .await
+            .map_err(|e| ChatError::Validation(format!("Résolution impossible: {e}")))?
+            .collect()
+    };
+    if addrs.is_empty() || addrs.iter().any(|a| is_forbidden_ip(a.ip())) {
+        return Err(ChatError::Forbidden);
+    }
+    Ok(addrs)
+}
+
+/// `true` for any address a link preview must never reach: loopback, private,
+/// link-local, CGNAT (100.64/10), unspecified, multicast, broadcast, benchmark
+/// and documentation ranges, IPv6 unique-local/link-local, and IPv4-mapped forms.
+pub fn is_forbidden_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xC0) == 64)
+                || (o[0] == 198 && (o[1] & 0xFE) == 18)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || o[0] >= 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_forbidden_ip(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg[0] & 0xFE00) == 0xFC00
+                || (seg[0] & 0xFFC0) == 0xFE80
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8)
+                // NAT64 / 6to4 can embed a private IPv4 address.
+                || (seg[0] == 0x0064 && seg[1] == 0xff9b)
+                || seg[0] == 0x2002
+        }
+    }
 }
 
 /// Extract `property`/`name` → `content` for every <meta> tag (attribute order
@@ -167,4 +240,32 @@ fn html_decode(s: &str) -> String {
         .replace("&#x27;", "'")
         .replace("&apos;", "'")
         .replace("&nbsp;", " ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_forbidden_ip;
+
+    fn bad(s: &str) -> bool {
+        is_forbidden_ip(s.parse().unwrap())
+    }
+
+    #[test]
+    fn internal_addresses_are_forbidden() {
+        for a in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.133", "169.254.169.254", "100.64.0.1",
+            "100.127.255.254", "0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "198.18.0.1",
+            "::1", "::", "fe80::1", "fc00::1", "fd12:3456::1", "::ffff:10.0.0.1", "::ffff:127.0.0.1",
+            "2002:c0a8:0101::1", "64:ff9b::a00:1",
+        ] {
+            assert!(bad(a), "{a} must be forbidden");
+        }
+    }
+
+    #[test]
+    fn public_addresses_are_allowed() {
+        for a in ["93.184.216.34", "8.8.8.8", "100.63.0.1", "100.128.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
+            assert!(!bad(a), "{a} must be allowed");
+        }
+    }
 }

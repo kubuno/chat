@@ -84,7 +84,7 @@ fn http_client() -> ChatResult<reqwest::Client> {
 
 /// GET /gifs/status - whether GIF search is available on this instance.
 pub async fn status(State(st): State<AppState>, _user: ChatUser) -> ChatResult<Json<Value>> {
-    let enabled = giphy_key(&st).await.is_ok();
+    let enabled = !st.settings.demo_mode && giphy_key(&st).await.is_ok();
     Ok(Json(json!({ "enabled": enabled, "provider": "giphy" })))
 }
 

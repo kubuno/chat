@@ -21,6 +21,10 @@ impl AppState {
     /// A snapshot of the current instance settings. Falls back to the compiled
     /// defaults if the lock was poisoned by a panicking writer.
     pub fn instance(&self) -> InstanceConfig {
-        self.instance.read().map(|c| c.clone()).unwrap_or_default()
+        let mut cfg = self.instance.read().map(|c| c.clone()).unwrap_or_default();
+        if self.settings.demo_mode {
+            cfg.apply_demo();
+        }
+        cfg
     }
 }

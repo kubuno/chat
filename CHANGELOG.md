@@ -9,6 +9,11 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 ## [Unreleased]
 
+### Added
+
+- **Demo mode** (`KUBUNO_DEMO_MODE=1`, set by the core on a public demo). The server fetches no link preview (links stay plain links), GIF search and fetch are refused with HTTP 403 ("Disabled in the demo"), and no STUN/TURN server is handed to calls. Conversations are end-to-end encrypted, so no sample conversation is seeded.
+- Link previews now resolve the target host and refuse any private, loopback, link-local or carrier-grade NAT address (IPv4 and IPv6, including mapped forms), pin the connection to the vetted address and re-check every redirect hop.
+
 ### Changed
 
 - **Single instance and `kubuno://` hand-off on every OS.** The desktop app now uses the framework's portable hand-off (`kubuno_desktop::handoff`) instead of the Windows-only `WM_COPYDATA` message: a second launch, or a `kubuno://chat/<id>` or `kubuno://meet/<id>` link, raises the running window and opens the conversation on Windows, Linux and macOS (on macOS, bundled apps also receive the system's open-URL event). Registering the scheme stays with the package (`.desktop` file, `Info.plist`). Needs `kubuno-desktop` 0.1.13-alpha or later.

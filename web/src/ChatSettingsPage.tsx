@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { MessageSquare, ArrowLeft, ExternalLink, Check } from 'lucide-react'
 import { Toggle, Button, Radio, useSaveShortcut} from '@ui'
 import { useModulePrefs } from './userPrefs'
+import { useChatDemo } from './demo'
 
 // ── Per-user preferences (backend, cross-device via core users.preferences) ─────
 
@@ -55,6 +56,7 @@ function RadioGroup({ options, value, onChange }: {
 
 function PreferencesTab() {
   const { t } = useTranslation('chat')
+  const demo = useChatDemo()
   const { prefs: saved, update } = useModulePrefs<ChatPrefs>('chat', DEFAULT_PREFS)
   const [prefs, setPrefs] = useState<ChatPrefs>(saved)
   const [savedFlag, setSavedFlag] = useState(false)
@@ -126,6 +128,11 @@ function PreferencesTab() {
           <Toggle checked={prefs.linkPreviews} onChange={() => set('linkPreviews', !prefs.linkPreviews)} />
           <span className="text-sm text-text-primary">{t('chat_pref_link_previews_on', { defaultValue: 'Afficher un aperçu des liens partagés' })}</span>
         </label>
+        {demo && (
+          <p className="mt-1 text-xs text-text-tertiary">
+            {t('chat_demo_previews', { defaultValue: 'Disabled in the demo: links stay plain links, and GIF search and call relay servers are off.' })}
+          </p>
+        )}
       </SettingsRow>
 
       <SettingsRow label={t('chat_pref_sounds', { defaultValue: 'Sons de notification' })}>

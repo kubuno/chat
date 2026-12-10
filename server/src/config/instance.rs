@@ -173,6 +173,17 @@ impl InstanceConfig {
         out
     }
 
+    /// Demo mode: whatever the administrator configured, no link preview is
+    /// fetched and no call is routed through a STUN/TURN server.
+    pub fn apply_demo(&mut self) {
+        self.allow_link_previews = false;
+        self.ice_stun_urls.clear();
+        self.ice_turn_urls.clear();
+        self.ice_turn_secret.clear();
+        self.ice_turn_username.clear();
+        self.ice_turn_credential.clear();
+    }
+
     /// The flags the browser is allowed to know about, so the interface can hide
     /// what the server would refuse anyway. Enforcement stays server-side.
     pub fn public_flags(&self) -> Value {
