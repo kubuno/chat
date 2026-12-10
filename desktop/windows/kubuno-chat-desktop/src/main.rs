@@ -8,13 +8,13 @@
 #![windows_subsystem = "windows"]
 
 use kubuno_desktop::View;
-use kubuno_chat_desktop::platform::protocol;
-use kubuno_chat_desktop::{ChatWindow, Options, Resources};
+use kubuno_chat_desktop_ui::platform::protocol;
+use kubuno_chat_desktop_ui::{ChatWindow, Options, Resources};
 
 fn main() -> kubuno_desktop::Result {
     kubuno_desktop::ui::diagnostics::set_display_name("Kubuno Chat");
     // The data layer (desktop/common) writes the "You: " prefix and the date labels from this app's resources.
-    kubuno_chat_desktop::platform::register_labels();
+    kubuno_chat_desktop_ui::platform::register_labels();
     let args: Vec<String> = std::env::args().collect();
     // `--sample`, or a Debug build under a debugger without `--live`: no broker, no network, no registration.
     let sample = kubuno_desktop_header_data::sample_requested(&args);

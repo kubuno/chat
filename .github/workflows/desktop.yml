@@ -2,7 +2,7 @@ name: Desktop
 
 # The module's desktop apps (desktop/), one Cargo workspace for every system. Windows: Kubuno Chat for Windows
 # (kubuno-chat.exe), a native Win32 app built against the Kubuno desktop framework, taken from kubuno/core by git
-# tag and linked statically. Linux and macOS: the portable app of desktop/common with its text interface
+# tag and linked statically. Linux and macOS: the portable app of desktop/common with the chat window of desktop/common/kubuno-chat-desktop-ui (or its text interface)
 # (kubuno-chat-desktop). Each job builds the packages of its own system.
 on:
   push:
@@ -29,9 +29,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: desktop }
       - name: clippy (deny warnings)
-        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop -- -D warnings
+        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p kubuno-chat-desktop -- -D warnings
       - name: test
-        run: cargo test --locked -p kubuno-chat-desktop-common -p kubuno-chat-desktop
+        run: cargo test --locked -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p kubuno-chat-desktop
       - name: build
         run: cargo build --locked --release -p kubuno-chat-desktop
       - uses: actions/upload-artifact@v4
@@ -59,8 +59,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: desktop }
       - name: clippy (deny warnings)
-        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p ${{ matrix.package }} -- -D warnings
+        run: cargo clippy --locked --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p ${{ matrix.package }} -- -D warnings
       - name: test
-        run: cargo test --locked -p kubuno-chat-desktop-common -p ${{ matrix.package }}
-      - name: run the sample
-        run: cargo run --locked -p ${{ matrix.package }} -- --sample --open 1
+        run: cargo test --locked -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p ${{ matrix.package }}
+      - name: run the sample (text UI)
+        run: cargo run --locked -p ${{ matrix.package }} -- --sample --text --open 1

@@ -9,12 +9,8 @@ that the Visual Studio designer of vskubuno opens and edits.
 | Path | Holds |
 |---|---|
 | `kubuno-chat-desktop/src/main.rs` | the `Program.cs`: splash screen, single instance, `kubuno://` protocol, `Application::run(ChatWindow)` |
-| `kubuno-chat-desktop/src/lib.rs` | everything the designer links to render the views |
-| `kubuno-chat-desktop/src/views/` | the main form, `ChatWindow` (`chat_window.kbview` + code-behind) |
-| `kubuno-chat-desktop/src/pages/` | the user controls: conversation list, conversation row, conversation pane |
-| `kubuno-chat-desktop/src/controls/` | the `MessageThread` custom control |
-| `kubuno-chat-desktop/src/model/`, `src/services/`, `src/platform/` | the view model (the state and the `/api/v1/chat/*` client are re-exported from `desktop/common`), the `kubuno://` handler and the label registration |
-| `kubuno-chat-desktop/src/resources/` | the `.kbres` string and icon resources (English, French) |
+| `kubuno-chat-desktop/build.rs` | the manifest and the application icon |
+| `../common/kubuno-chat-desktop-ui` | the window, shared with the Linux and macOS entry points: the main form `ChatWindow` (`views/`), the user controls (`pages/`), the `MessageThread` custom control (`controls/`), the view model, the `kubuno://` handler, the `.kbres` resources and the icon |
 
 ## Build
 
@@ -22,8 +18,8 @@ From `desktop/` (Windows, Rust stable with the MSVC toolchain):
 
 ```powershell
 cargo build --release -p kubuno-chat-desktop        # → target\release\kubuno-chat.exe
-cargo test -p kubuno-chat-desktop-common -p kubuno-chat-desktop
-cargo clippy --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop -- -D warnings
+cargo test -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p kubuno-chat-desktop
+cargo clippy --all-targets -p kubuno-chat-desktop-common -p kubuno-chat-desktop-ui -p kubuno-chat-desktop -- -D warnings
 ```
 
 The framework crates come from `https://github.com/kubuno/core` (its `desktop/` folder) at the tag named in `Cargo.toml`

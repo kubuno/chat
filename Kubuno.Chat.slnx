@@ -16,6 +16,7 @@
   <Folder Name="/Desktop/" />
   <Folder Name="/Desktop/Common/">
     <Project Path="desktop/common/kubuno-chat-desktop-common/Kubuno.Chat.Desktop.Common.rsproj" Type="6c7c4cb5-6e36-4c6f-9c6f-9c6e9b4d4c13" />
+    <Project Path="desktop/common/kubuno-chat-desktop-ui/Kubuno.Chat.Desktop.Ui.rsproj" Type="6c7c4cb5-6e36-4c6f-9c6f-9c6e9b4d4c13" />
   </Folder>
   <Folder Name="/Desktop/Windows/">
     <Project Path="desktop/windows/kubuno-chat-desktop/Kubuno.Chat.Desktop.rsproj" Type="6c7c4cb5-6e36-4c6f-9c6f-9c6e9b4d4c13" />

@@ -1,6 +1,6 @@
 [package]
 name        = "kubuno-chat-desktop-macos"
-description = "Kubuno Chat for macOS: the entry point running the app of desktop/common with the portable platform and its text interface (no macOS-specific override yet)"
+description = "Kubuno Chat for macOS: the entry point running the app of desktop/common with its real window (kubuno-chat-desktop-ui, on the framework platform host), or the text UI with --text"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,3 +14,5 @@ path = "src/main.rs"
 [dependencies]
 # The portable app: model, chat state, sample data, the chat API client, platform extension points.
 kubuno-chat-desktop-common.workspace = true
+# The chat window (views, controls, resources), the same code as on Windows.
+kubuno-chat-desktop-ui.workspace = true

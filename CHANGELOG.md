@@ -10,10 +10,12 @@ number at release time, and CI publishes that section as the GitHub Release note
 ## [Unreleased]
 
 ### Added
+- Desktop: **Kubuno Chat opens its real window on Linux and macOS.** The views, user controls and resources of the Windows app now live in a portable crate (`desktop/common/kubuno-chat-desktop-ui`, listed in `Kubuno.Chat.slnx`) shared by the three entry points, and run on the Kubuno desktop framework's own window host (X11, Wayland, AppKit with the native traffic lights and menu bar named "Kubuno Chat"). `--text` keeps the text interface, which is also shown when no display server is reachable; `--dark` selects the dark theme. Not available there yet: the `kubuno://` URL handler and single instance, notifications and the system file dialogs, which arrive with the framework's platform services.
 - Desktop: `desktop/common`, the portable app: the conversation and message model, the chat state, the offline sample, the chat API client with its realtime WebSocket, localised labels and the platform extension points. It and the new apps are listed in `Kubuno.Chat.slnx`, and the desktop CI workflow now also builds and tests Linux and macOS.
 - Desktop: Linux and macOS apps (`kubuno-chat-desktop`), thin entry points running the portable app with its text interface. It lists your conversations (unread counts, previews, `--filter`) and, with `--open <number|id|name>`, the latest messages of one, from the offline sample (`--sample`) or from your account through the desktop shell's token broker. Read-only.
 
 ### Changed
+- Desktop: build on kubuno-desktop 0.1.11-alpha (on macOS the traffic lights are centred in the title band and the application menu is named after the app). The Windows app's library crate was replaced by `kubuno-chat-desktop-ui`; the Windows executable keeps only its splash screen, single instance, manifest and icon. Behaviour on Windows is unchanged.
 - Desktop: the Windows app moved to `desktop/windows/kubuno-chat-desktop` and shares one Cargo workspace (`desktop/Cargo.toml`) with the new common, Linux and macOS crates. It now uses the portable model and API client from `desktop/common`; its behaviour is unchanged.
 - Visual Studio web projects (`.esproj`) now reference `Kubuno.Web.Sdk` 1.0.2, the version shipped with the Kubuno Visual Studio extension, which removes the MSB4240 conflicting-version warning when building a solution.
 - Rust projects now build with `Kubuno.Rust.Sdk` 1.1.2, which fixes the workspace build arguments being passed to cargo as a single argument.

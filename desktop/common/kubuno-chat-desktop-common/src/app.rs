@@ -3,7 +3,10 @@
 //! An entry point (`desktop/linux/...`, `desktop/macos/...`) is a few lines: it builds its
 //! [`Platform`](crate::platform::Platform) and its [`UiHost`](crate::platform::UiHost) and calls [`run`].
 //!
-//! `kubuno-chat-desktop [--sample] [--culture fr|en] [--filter <text>] [--open <n|id|name>] [--limit N]`
+//! `kubuno-chat-desktop [--sample] [--dark] [--culture fr|en] [--text] [--filter <text>] [--open <n|id|name>] [--limit N]`
+//!
+//! On Linux and macOS the app opens the chat window (`kubuno-chat-desktop-ui`) unless `--text` is given or no display
+//! server is reachable. The portable text interface|en] [--filter <text>] [--open <n|id|name>] [--limit N]`
 //!
 //! The portable text interface lists the conversations (and, with `--open`, the last messages of one). With
 //! `--sample` it shows the offline sample; otherwise it reads the account's conversations from the server through
@@ -24,6 +27,10 @@ pub struct Options {
     pub sample: bool,
     /// `--culture fr|en`: the UI language (else French).
     pub culture: Option<String>,
+    /// `--dark`: the dark theme.
+    pub dark: bool,
+    /// `--text`: the plain-text UI instead of the window (Linux and macOS entry points).
+    pub text: bool,
     /// `--filter <text>`: only the conversations whose name contains this text.
     pub filter: Option<String>,
     /// `--open <n|id|name>`: also print the messages of this conversation (its 1-based number in the list, its id,
@@ -48,6 +55,8 @@ impl Options {
             match a.as_str() {
                 "--sample" => options.sample = true,
                 "--culture" => options.culture = args.next(),
+                "--dark" => options.dark = true,
+                "--text" => options.text = true,
                 "--filter" => options.filter = args.next(),
                 "--open" => options.open = args.next(),
                 "--limit" => options.limit = args.next().and_then(|n| n.parse().ok()),
@@ -74,6 +83,33 @@ pub fn run(platform: Platform, ui: &dyn UiHost) -> i32 {
         labels::set_culture(culture);
     }
     ui.run(&options)
+}
+
+/// The user interface of the Linux and macOS entry points: the chat window `W`, or the text UI with `--text` and
+/// when no display server is reachable (a headless shell), so the app always shows something.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WindowOrText<W>(pub W);
+
+impl<W: UiHost> UiHost for WindowOrText<W> {
+    fn run(&self, options: &Options) -> i32 {
+        if options.text {
+            return TextUi.run(options);
+        }
+        if !display_available() {
+            eprintln!("{PROGRAM}: no display server found (DISPLAY / WAYLAND_DISPLAY): showing the text UI (--text)");
+            return TextUi.run(options);
+        }
+        self.0.run(options)
+    }
+}
+
+/// Whether a window can be opened: always on macOS and Windows (the window server is the system); on the other
+/// Unix systems an X11 or Wayland display must be named in the environment.
+fn display_available() -> bool {
+    if cfg!(any(target_os = "macos", windows)) {
+        return true;
+    }
+    ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|s| !s.is_empty()))
 }
 
 /// The portable user interface: the conversations and one thread as text. What the app shows on a system without

@@ -1,0 +1,12 @@
+<Project Sdk="Kubuno.Rust.Sdk/1.1.2">
+
+  <!-- The portable window of the native desktop Chat app: the .kbview main form, the user controls and their
+       code-behind, the message thread custom control and the resources, opened in the Visual Studio designer.
+       This file is yours: edit it freely. -->
+  <PropertyGroup>
+    <CargoPackage>kubuno-chat-desktop-ui</CargoPackage>
+    <!-- One `cargo build` of the desktop workspace for every project of it (docs/RSPROJ.md, "Cargo workspaces"). -->
+    <CargoBuildScope>Workspace</CargoBuildScope>
+  </PropertyGroup>
+
+</Project>

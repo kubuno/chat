@@ -4,7 +4,7 @@
 //! (`self.list_pane.with(…)`, `self.conversation.with(…)`) from what `view_model` computes. The
 //! background API threads (`api`) post their results to the UI thread with the view's
 //! `UiDispatcher` (Windows Forms' `BeginInvoke`); a `kubuno://` link forwarded by a second launch
-//! arrives as `WM_COPYDATA` through the form's message hook (`Form::on_message`).
+//! arrives (on Windows) as `WM_COPYDATA` through the form's message hook (`Form::on_message`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -104,7 +104,9 @@ impl ChatWindow {
             drop(post.begin_invoke(move |w: &mut ChatWindow| w.on_chat_event(event)));
         });
         self.sink = Some(sink.clone());
-        // A `kubuno://` link forwarded by a second launch (`protocol::forward_to_running`).
+        // A `kubuno://` link forwarded by a second launch (`protocol::forward_to_running`); the single-instance
+        // hand-off is a Windows mechanism (`WM_COPYDATA`).
+        #[cfg(windows)]
         self.on_message(windows::Win32::UI::WindowsAndMessaging::WM_COPYDATA, move |m| {
             let link = protocol::link_from_copydata_lparam(m.lparam.0)?;
             drop(dispatcher.begin_invoke(move |w: &mut ChatWindow| w.open_deep_link(link)));

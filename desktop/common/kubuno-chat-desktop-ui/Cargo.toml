@@ -1,0 +1,42 @@
+[package]
+name        = "kubuno-chat-desktop-ui"
+description = "Kubuno Chat's window, portable: the .kbview main form and user controls with their code-behind, the message thread custom control and the resources, over the Kubuno desktop framework. Linked by the Windows, Linux and macOS entry points; Windows adds only its splash screen, single instance and manifest."
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+
+# The library holds everything the Visual Studio designer must link to render the views: the `MessageThread`
+# custom control, the user controls (`ConversationListPane`, `ConversationRow`, `ConversationPane`) and the main
+# form (`ChatWindow`). Its only Win32 code is the `kubuno://` hand-off (`platform::protocol`, cfg(windows)); the
+# painting, the input and the window come from the framework (Direct2D on Windows by default, the portable
+# renderer and platform layer elsewhere).
+[lib]
+name = "kubuno_chat_desktop_ui"
+path = "src/lib.rs"
+
+[dependencies]
+# The portable app: model, chat state, sample data, the chat API client, localised labels, platform extension points.
+kubuno-chat-desktop-common.workspace = true
+# The Kubuno desktop programming model (Application::run, #[kubuno_desktop::view], custom and user controls,
+# resources). Written `= { workspace = true }`: the views macros read this manifest to find the facade.
+kubuno-desktop = { workspace = true }
+# The title bar's waffle and avatar data: the account's apps and favourites through the shell's token broker.
+kubuno-desktop-header-data.workspace = true
+# The token broker the window's API calls go through (the HTTP client itself is in desktop/common).
+kubuno-desktop-sync.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Registers the `kubuno://` URL protocol under HKCU\Software\Classes, so the web can hand a meeting off to this
+# desktop app - the same crate the shell uses.
+winreg = "0.52"
+
+[target.'cfg(windows)'.dependencies.windows]
+version  = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+    "Win32_System_DataExchange",
+    "Win32_Security",
+]

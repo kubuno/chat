@@ -1,13 +1,17 @@
-//! Kubuno Chat for macOS: the app of desktop/common with the portable platform and its text user interface (the
-//! conversation list and, with `--open`, the latest messages of one). macOS overrides nothing yet; a native window
-//! and the macOS services join here as implementations of the extension points of
-//! `kubuno_chat_desktop_common::platform`.
+//! Kubuno Chat for macOS: the app of desktop/common with the real chat window (`kubuno-chat-desktop-ui`, run by the
+//! framework's portable host: its own title bar, the CPU renderer, the AppKit backend with the native traffic lights and menu bar). `--text` keeps the text user
+//! interface (the conversation list and, with `--open`, the latest messages of one), which is also what the app shows
+//! when no display server is reachable.
 //!
-//! `kubuno-chat-desktop [--sample] [--culture fr|en] [--filter <text>] [--open <n|id|name>] [--limit N]`
+//! `kubuno-chat-desktop [--sample] [--dark] [--culture fr|en] [--text] [--filter <text>] [--open <n|id|name>] [--limit N]`
+//!
+//! Not available here yet (they arrive with the platform services, PORTABLE-DESKTOP.md M5): the `kubuno://` URL
+//! handler and the single instance, the notification balloons, the system file dialogs.
 
 use kubuno_chat_desktop_common::{app, platform::Platform};
+use kubuno_chat_desktop_ui::WindowUi;
 
 fn main() {
     let platform = Platform { name: "macos", ..Platform::portable() };
-    std::process::exit(app::run(platform, &app::TextUi));
+    std::process::exit(app::run(platform, &app::WindowOrText(WindowUi)));
 }

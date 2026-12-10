@@ -1,54 +1,31 @@
-# Kubuno Chat for Windows (kubuno-chat.exe): the Win32 window of the chat module. The portable app (model, chat
-# state, sample data, the /api/v1/chat client) is desktop/common; the framework crates come from the workspace
-# manifest (../../Cargo.toml).
+# Kubuno Chat for Windows (kubuno-chat.exe): the entry point of the Win32 app. The window itself (views, controls,
+# resources) is desktop/common/kubuno-chat-desktop-ui, shared with the Linux and macOS entry points; the portable app
+# (model, chat state, sample data, the /api/v1/chat client) is desktop/common/kubuno-chat-desktop-common. The framework
+# crates come from the workspace manifest (../../Cargo.toml).
 [package]
 name        = "kubuno-chat-desktop"
-description = "Kubuno desktop chat - Windows Forms-like views (.kbview forms, .kbcontrol user controls), two-pane messaging"
+description = "Kubuno Chat for Windows (kubuno-chat.exe): the entry point with the splash screen, the single instance, the kubuno:// hand-off, the manifest and the icon, running the chat window of desktop/common/kubuno-chat-desktop-ui"
 version.workspace    = true
 edition.workspace    = true
 license.workspace    = true
 repository.workspace = true
 
-# The library holds everything the Visual Studio designer must link to render the views: the
-# `MessageThread` custom control, the user controls (`ConversationListPane`, `ConversationRow`,
-# `ConversationPane`) and the main form (`ChatWindow`). The binary is the three-line `Program.cs`.
-[lib]
-name = "kubuno_chat_desktop"
-path = "src/lib.rs"
-
+# The binary is the short `Program.cs` (`main.rs`).
 [[bin]]
 name = "kubuno-chat"
 path = "src/main.rs"
 
 [dependencies]
-# The portable app: model, chat state, sample data, the chat API client, localised labels, platform extension points.
-kubuno-chat-desktop-common.workspace = true
-# The Kubuno desktop programming model (Application::run, #[kubuno_desktop::view], custom and user
-# controls, resources) - it re-exports kubuno-desktop-views, kubuno-desktop-controls and kubuno-desktop-ui.
+# The chat window (views, controls, resources, the kubuno:// hand-off), the same code as on Linux and macOS.
+kubuno-chat-desktop-ui.workspace = true
+# The Kubuno desktop programming model (Application::run, the splash screen).
 kubuno-desktop.workspace = true
-# The title bar's waffle and avatar (`ShowWaffle` / `ShowAccount` place the shared `HeaderActions`), and their
-# data: the account's apps and favourites through the shell's token broker.
-kubuno-desktop-shell-controls.workspace = true
-kubuno-desktop-header-data.workspace    = true
+# Whether this launch is the offline sample (a Debug build under a debugger runs it unless `--live`).
+kubuno-desktop-header-data.workspace = true
 # The token broker the app installs at start (the HTTP client itself is in desktop/common).
 kubuno-desktop-sync.workspace = true
 # Where the profile lives and whether this run may register `kubuno://` (not in a sandboxed profile).
 kubuno-desktop-account.workspace = true
-
-[dependencies.windows]
-version  = "0.62"
-features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_System_Threading",
-    "Win32_System_DataExchange",
-    "Win32_Security",
-]
-
-[target.'cfg(windows)'.dependencies]
-# Registers the `kubuno://` URL protocol under HKCU\Software\Classes, so the web
-# can hand a meeting off to this desktop app - the same crate the shell uses.
-winreg = "0.52"
 
 [build-dependencies]
 embed-manifest = "1.4"

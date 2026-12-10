@@ -101,16 +101,16 @@ bash build_kbpkg.sh                         # → dist/chat-<version>-<os>-<arch
 The native clients are one Cargo workspace in [`desktop/`](desktop/README.md), built on the Kubuno desktop framework
 (the `desktop/` folder of [`kubuno/core`](https://github.com/kubuno/core), taken by git tag and linked statically).
 
-- `desktop/common` is the portable app: the conversation and message model, the chat state, the offline sample, the `/api/v1/chat` client and its realtime WebSocket, platform extension points and a text interface.
+- `desktop/common` is the portable app: the conversation and message model, the chat state, the offline sample, the `/api/v1/chat` client and its realtime WebSocket, platform extension points and a text interface. The window itself is the portable crate `kubuno-chat-desktop-ui` (the `.kbview` views, the conversation list, the message thread, the resources).
 - `desktop/windows` is **Kubuno Chat for Windows** (`kubuno-chat.exe`, [README](desktop/windows/README.md)), a native Win32 app painted with the framework's portable raster renderer by default (`KUBUNO_RENDERER=d2d` selects Direct2D).
-- `desktop/linux` and `desktop/macos` are thin entry points (`kubuno-chat-desktop`) that run the common app with its text interface: the conversation list and the latest messages of one conversation, from the offline sample (`--sample`) or from your account through the desktop shell's token broker. A native window for these systems is not written yet.
+- `desktop/linux` and `desktop/macos` are thin entry points (`kubuno-chat-desktop`) that open the same chat window as Windows on the framework's own window host (X11 or Wayland on Linux; AppKit on macOS with the native traffic lights and menu bar), from the offline sample (`--sample`) or from your account through the desktop shell's token broker. `--text` keeps a text interface (the conversation list and the latest messages of one conversation). The `kubuno://` handler, notifications and file dialogs are not available there yet.
 
 In Visual Studio, `Kubuno.Chat.slnx` lists them under **Desktop**.
 
 ```sh
 cd desktop
 cargo build --release -p kubuno-chat-desktop                 # Windows: target/release/kubuno-chat.exe (run with --sample for offline data)
-cargo run -p kubuno-chat-desktop-linux -- --sample --open 1  # Linux (use -macos on macOS)
+cargo run -p kubuno-chat-desktop-linux -- --sample          # Linux: the chat window (use -macos on macOS; --text for the text UI)
 ```
 
 ## Visual Studio
