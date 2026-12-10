@@ -9,6 +9,8 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-10
+
 ### Added
 
 - **Demo mode** (`KUBUNO_DEMO_MODE=1`, set by the core on a public demo). The server fetches no link preview (links stay plain links), GIF search and fetch are refused with HTTP 403 ("Disabled in the demo"), and no STUN/TURN server is handed to calls. Conversations are end-to-end encrypted, so no sample conversation is seeded.
@@ -807,7 +809,8 @@ number at release time, and CI publishes that section as the GitHub Release note
 - Default application background token aligned with the core (`--body-bg` `#f8fafd`). Only
   visible when the module runs standalone: inside the shell the active theme sets it.
 
-[Unreleased]: https://github.com/kubuno/chat/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/kubuno/chat/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/kubuno/chat/releases/tag/v0.1.11
 [0.1.10]: https://github.com/kubuno/chat/releases/tag/v0.1.10
 [0.1.9]: https://github.com/kubuno/chat/releases/tag/v0.1.9
 [0.1.8]: https://github.com/kubuno/chat/releases/tag/v0.1.8
