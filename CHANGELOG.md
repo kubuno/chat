@@ -18,6 +18,9 @@ number at release time, and CI publishes that section as the GitHub Release note
 
 - **Single instance and `kubuno://` hand-off on every OS.** The desktop app now uses the framework's portable hand-off (`kubuno_desktop::handoff`) instead of the Windows-only `WM_COPYDATA` message: a second launch, or a `kubuno://chat/<id>` or `kubuno://meet/<id>` link, raises the running window and opens the conversation on Windows, Linux and macOS (on macOS, bundled apps also receive the system's open-URL event). Registering the scheme stays with the package (`.desktop` file, `Info.plist`). Needs `kubuno-desktop` 0.1.13-alpha or later.
 
+### Fixed
+- `build_kbpkg.sh` no longer fails on Windows (Git Bash) with "Système non pris en charge : Windows_NT": the `OS` environment variable that Windows sets is now recognised (as are MINGW/MSYS/Cygwin `uname` values) and maps to the `windows` target.
+
 ## [0.1.10] - 2026-12-10
 
 ### Added
